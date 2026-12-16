@@ -41,9 +41,11 @@ int main(int argc, char **argv)
     const auto rows = windows.readAll().trimmed().split('\n');
     const QByteArray modes = "100101101";
     CHECK(rows.size() == 1407);
+    CHECK(PresentationQueue(true, {}, true).predictionLeadMs() == 250);
     for (int i = 0; i <= 8; ++i) {
         const auto columns = rows.at(166 + i * 155).split(',');
-        CHECK(columns.size() == 6 && columns[2].toInt() == i && columns[3].at(0) == modes.at(i));
+        CHECK(columns.size() == 7 && columns[2].toInt() == i && columns[3].at(0) == modes.at(i));
+        CHECK(columns[6].toInt() == (modes.at(i) == '1' ? 950 : 0));
     }
     auto parts = folder.entryList({"frames-*.csv"}, QDir::Files);
     CHECK(!parts.isEmpty());

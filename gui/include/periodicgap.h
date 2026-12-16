@@ -13,7 +13,9 @@ class PeriodicGap
 public:
     static constexpr int64_t maxHold = 50000;
 
-    int64_t deadline(int64_t arrival)
+    static constexpr int64_t leadUs(bool shortWindow) { return shortWindow ? 250000 : 950000; }
+
+    int64_t deadline(int64_t arrival, bool shortWindow = false)
     {
         const int64_t interval = arrival - lastArrival;
         if (!lastArrival || interval <= 0 || interval > 500000) {
@@ -33,12 +35,12 @@ public:
         const bool draining = lastDeadline > lastArrival;
         lastArrival = arrival;
 
-        // Spread three extra frame intervals over about a second, then
-        // play out the reserve during the gap. Once packets resume the
-        // previous deadline is already past. No extra post-gap wait.
+        // The opt-in short window delays fewer frames beforehand, at the
+        // cost of wider spacing while building the same bounded reserve.
+        // A real gap consumes it immediately in either mode.
         int64_t due = arrival;
-        if (predicted && arrival >= predicted - 950000 && arrival <= predicted + 20000) {
-            due = std::clamp(lastDeadline + 17600, arrival, arrival + maxHold);
+        if (predicted && arrival >= predicted - leadUs(shortWindow) && arrival <= predicted + 20000) {
+            due = std::clamp(lastDeadline + (shortWindow ? 20500 : 17600), arrival, arrival + maxHold);
         } else if (draining) {
             // Recover about 3 ms per 60 Hz frame, including the last
             // partial frame of reserve. A real gap clears it immediately.

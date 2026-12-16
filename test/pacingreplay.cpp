@@ -27,8 +27,8 @@ using Workload = std::vector<Segment>;
 constexpr Time ticks = 3, ms = 1000 * ticks, second = 1000 * ms;
 constexpr Time lead = ms; // Assume submission needs 1 ms before a refresh.
 constexpr unsigned pairs = 4;
-enum Policy { Immediate, Predictor, OneSlot };
-constexpr const char *names[] = {"immediate", "periodic", "one_slot"};
+enum Policy { Immediate, Predictor, ShortPredictor, OneSlot, PolicyCount };
+constexpr const char *names[] = {"immediate", "periodic", "short_prediction", "one_slot"};
 
 void require(bool ok, const char *message)
 {
@@ -131,8 +131,8 @@ void simulate(Stats &stats, const Segment &segment, Display screen, Policy polic
         ++stats.input;
         drain(arrival);
         Time release = arrival;
-        if (policy == Predictor) {
-            release = predictor.deadline(us) * ticks;
+        if (policy == Predictor || policy == ShortPredictor) {
+            release = predictor.deadline(us, policy == ShortPredictor) * ticks;
             if (waiting.size() == 5) { // PresentationQueue::capacity
                 waiting.pop_front();
                 ++stats.discarded;
@@ -163,17 +163,17 @@ void simulate(Stats &stats, const Segment &segment, Display screen, Policy polic
 void compare(const char *name, const Workload &input)
 {
     for (int hz : {60, 120}) {
-        std::array<Stats, 3> results;
+        std::array<Stats, PolicyCount> results;
         for (unsigned run = 0; run < pairs; ++run) {
             const Time period = second / hz;
             const Display display{period, period * (2 * run + 1) / (2 * pairs)};
-            for (int i = 0; i < 3; ++i) {
-                const auto policy = static_cast<Policy>(run % 2 ? 2 - i : i);
+            for (int i = 0; i < PolicyCount; ++i) {
+                const auto policy = static_cast<Policy>(run % 2 ? PolicyCount - 1 - i : i);
                 for (const auto &segment : input)
                     simulate(results[policy], segment, display, policy);
             }
         }
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < PolicyCount; ++i) {
             auto &s = results[i];
             require(s.observed > 0 && s.observed == results[0].observed, "unequal measurement windows");
             require(s.input == results[0].input && s.input == s.discarded + s.skipped + s.delays.size(),
@@ -183,7 +183,7 @@ void compare(const char *name, const Workload &input)
             if (std::string(name) == "steady" || std::string(name) == "visibility")
                 require(!s.held && s.fps() >= 59.9 && s.fps() <= 60.1 && !s.discarded && !s.skipped &&
                         !s.gaps25, "steady or visible-segment regression");
-            if (std::string(name) == "miss" && i == Predictor)
+            if (std::string(name) == "miss" && (i == Predictor || i == ShortPredictor))
                 require(s.held && *std::max_element(s.holds.begin(), s.holds.end()) == PeriodicGap::maxHold * ticks,
                         "missed prediction did not exercise the hold limit");
             for (auto *values : {&s.holds, &s.intervals, &s.delays})

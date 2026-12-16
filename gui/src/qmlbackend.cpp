@@ -68,7 +68,8 @@ class PsnFrameDelivery final : public QObject
 #endif
 public:
     PsnFrameDelivery(QmlMainWindow *window, StreamSession *stream, bool predictGaps, std::shared_ptr<FrameDiagnostics> diagnostics)
-        : window(window), queue(predictGaps, diagnostics)
+        : window(window), queue(predictGaps, diagnostics,
+                qEnvironmentVariableIntValue("CHIAKI_SHORT_GAP_PREDICTION") == 1)
     {
 #ifdef Q_OS_MACOS
         const QString root = qEnvironmentVariable("CHIAKI_FRAME_STUDY_DIR");

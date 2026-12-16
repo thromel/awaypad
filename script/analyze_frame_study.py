@@ -225,6 +225,11 @@ def replay(root):
 
 def analyze(root):
     runs = windows(root)
+    # Older recordings predate the experimental short window.
+    leads = {int(r.get("lead_ms", 950)) for r in rows(root / "windows.csv")
+             if r["prediction"] == "1" and r["block"] != "8"}
+    if len(leads) > 1 or not leads.issubset({250, 950}):
+        raise ValueError
     modes = {}
     for _, mode, _ in runs:
         modes.setdefault(mode, Stats())
@@ -236,7 +241,9 @@ def analyze(root):
         stats = modes[mode]
         stats.values["mbps"].extend(speed for at, speed in ticks if start <= at <= end)
         stats.add((row for _, at, row in data if start <= at <= end and (sample(row, "present") or at) <= end), block)
-    return {("prediction_on" if mode else "prediction_off"): stats.report() for mode, stats in modes.items()}
+    return {("prediction_on" if mode else "prediction_off"):
+            {**stats.report(), "lead_ms": next(iter(leads), 950) if mode else 0}
+            for mode, stats in modes.items()}
 
 
 def self_test():
@@ -258,6 +265,7 @@ def self_test():
             frame(11, 7800000) + frame(12, 7820000) + frame(13, 10000000) + "14,")
         report = analyze(root)
         a, b = report["prediction_on"], report["prediction_off"]
+        assert a["lead_ms"] == 950 and b["lead_ms"] == 0
         assert a["distinct"] == 3 and a["skipped"] == a["repeated"] == 1 and a["fps"] == 25
         assert a["dropped"] == a["held"] == a["over50_with_media_and_wait_gt50"] == 1
         assert not a["le50_with_media_and_wait_gt50"] and not b["over50_with_video_gap_gt50"]

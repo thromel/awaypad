@@ -11,7 +11,7 @@ python3 script/analyze_frame_study.py --self-test
 ./script/test_pacing_replay.sh
 ```
 
-The replay uses the same arrival sequence for each policy at four staggered refresh phases at 60 and 120 Hz. Each frame has a modeled 1 ms render budget. The cases include steady input, bursts, jitter, closely spaced frames, missed predictions and visibility changes. Immediate release, the current periodic predictor and a one-slot scheduling experiment run on the same clock. The experiment can delay a frame until the next refresh and is available only in the simulator.
+The replay uses the same arrival sequence for each policy at four staggered refresh phases at 60 and 120 Hz. Each frame has a modeled 1 ms render budget. The cases include steady input, bursts, jitter, closely spaced frames, missed predictions and visibility changes. Immediate release, the current periodic predictor, an experimental shorter prediction window and a one-slot scheduling experiment run on the same clock. The one-slot experiment can delay a frame until the next refresh and is available only in the simulator.
 
 Look for a lower count of intervals over 25 ms without a higher median or 95th percentile display delay, higher displayed age or worse long gaps. All four phases are pooled. Fixed refresh and exact timer wakes omit compositor and driver variability. A modeled win needs verification on a real display.
 
@@ -34,9 +34,20 @@ Use one study directory per invocation. If the app reconnected, select a single 
 
 Each block counts 155 seconds of exposed native Metal playback sampled once a second. Two consecutive visible ticks are required. Pauses of two seconds or more do not count. The order is **on/off, off/on, off/on, on/off**. A switch waits for an empty presentation queue. The predictor starts cold after switching back on. The original policy returns on completion or after a 30-minute wall-time limit when the queue is empty. Hidden windows, sleep and disconnects can shorten the measured run. Check the eligible seconds per block.
 
+### Try the shorter prediction window
+
+For a single experimental launch, leave **Predict recurring gaps** enabled and add the environment variable below. Use the same app normally to return to the default.
+
+```sh
+app="$(cat build/packaged-path)"
+CHIAKI_SHORT_GAP_PREDICTION=1 "$app/Contents/MacOS/chiaki" >/dev/null 2>&1
+```
+
+The experimental predictor starts accumulating its reserve 250 ms before a predicted interruption. The default starts 950 ms before. Both cap the planned delay at 50 ms and return to immediate delivery when the burst arrives. Shorter preparation holds fewer frames but spaces them farther apart. A mistimed prediction can still add latency. Use the same variable with the study command to compare the short window against immediate release. Keep those results separate from a default-window run.
+
 ### Read the results
 
-- `windows.csv` contains relative time, visible state, block, prediction mode, the app’s video bitrate estimate in Mbps and its packet loss fraction. A 20 Mbps target can produce much lower values in a quiet scene. Examine the workload in both modes.
+- `windows.csv` contains relative time, visible state, block, prediction mode, the app’s video bitrate estimate in Mbps, its packet loss fraction and the prediction window in milliseconds. A 20 Mbps target can produce much lower values in a quiet scene. Examine the workload in both modes.
 - Every 45 seconds a worker exports overlapping frame snapshots. Keep the files together. The analyzer deduplicates by local frame ordinal and removes a second at either edge of each continuous segment or block. It never joins a missing part of the recording. Replay uses the queue arrivals and removes 350 ms at each edge.
 - **fps** counts distinct presentation intervals divided by their total duration. **skip_pct** counts zero or repeated Metal presentation timestamps among resolved presentations. Review discarded, dropped, lost and superseded frames separately.
 - **hold** measures actual queue residence including scheduling. **planned_hold** measures deliberate delay. The live study measures displayed age from local decoder output. The simulator uses queue arrival. Time-weighted age increases while the screen keeps showing an old frame.

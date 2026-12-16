@@ -28,7 +28,7 @@ public:
         if (!stats.open(QIODevice::WriteOnly | QIODevice::NewOnly))
             return;
         directory.setAutoRemove(false);
-        stats.write("elapsed_us,visible,block,prediction,video_mbps,loss\n");
+        stats.write("elapsed_us,visible,block,prediction,video_mbps,loss,lead_ms\n");
     }
 
     ~FrameStudy()
@@ -67,7 +67,8 @@ public:
         const bool enabled = compare ? predict(block) : original;
         const QByteArray row = QByteArray::number(now - origin) + ',' + QByteArray::number(int(visible))
             + ',' + QByteArray::number(block) + ',' + QByteArray::number(int(enabled))
-            + ',' + QByteArray::number(mbps) + ',' + QByteArray::number(loss) + '\n';
+            + ',' + QByteArray::number(mbps) + ',' + QByteArray::number(loss) + ','
+            + QByteArray::number(enabled ? queue.predictionLeadMs() : 0) + '\n';
         if (stats.write(row) != row.size() || !stats.flush())
             qWarning("Frame study could not save a timing sample.");
         finished = block >= blocks || (timeout && !compare);

@@ -28,8 +28,9 @@ public:
     static constexpr size_t capacity = 5;
     enum class Wake { Posted, Timer };
 
-    explicit PresentationQueue(bool predictGaps = true, std::shared_ptr<FrameDiagnostics> diagnostics = {})
-        : predictGaps(predictGaps), diagnostics(std::move(diagnostics)) {}
+    explicit PresentationQueue(bool predictGaps = true, std::shared_ptr<FrameDiagnostics> diagnostics = {},
+                               bool shortWindow = false)
+        : predictGaps(predictGaps), shortWindow(shortWindow), diagnostics(std::move(diagnostics)) {}
 
     struct Item {
         std::unique_ptr<AVFrame, FreeFrame> frame;
@@ -68,6 +69,8 @@ public:
         return true;
     }
 
+    int predictionLeadMs() const { return int(PeriodicGap::leadUs(shortWindow) / 1000); }
+
     // Takes ownership. Only the first producer since the last posted wake
     // needs to schedule a GUI event. A timer wake cannot consume that event.
     bool push(ChiakiFfmpegFrame frame, int32_t lost, int64_t arrival, FrameDiagnostics::Timing stages = {})
@@ -100,7 +103,7 @@ public:
             height = frame.frame->height;
             format = contentFormat;
         }
-        item.due = predictGaps ? timing.deadline(arrival) : arrival;
+        item.due = predictGaps ? timing.deadline(arrival, shortWindow) : arrival;
         if (count == capacity)
             discardOldest();
         at(count) = std::move(item);
@@ -138,6 +141,7 @@ public:
 
 private:
     bool predictGaps;
+    const bool shortWindow;
     const std::shared_ptr<FrameDiagnostics> diagnostics;
     std::mutex mutex;
     std::array<Item, capacity> items;

@@ -78,6 +78,38 @@ int main()
         }
     }
 
+    // A shorter ramp leaves the preceding 700 ms untouched. Confirm the
+    // ordered reserve, then both actual and missed interruption paths.
+    for (bool missed : {false, true}) {
+        clock = {};
+        int64_t previous = train(clock);
+        const auto expected = clock.prediction();
+        int held = 0;
+        for (auto now = previous + frame; now <= expected; now += frame) {
+            const auto due = clock.deadline(now, true);
+            if (now < expected - 250000)
+                CHECK(due == now);
+            CHECK(due > previous && due - previous <= 20500);
+            CHECK(due >= now && due - now <= 50000);
+            held += due > now;
+            previous = due;
+        }
+        CHECK(held > 0 && held <= 16 && previous - expected == 50000);
+        if (missed) {
+            for (int i = 1; i <= 24; ++i) {
+                const auto now = expected + frame * i;
+                const auto due = clock.deadline(now, true);
+                CHECK(due - previous >= 13666 && due >= now && due <= now + 50000);
+                if (i >= 22)
+                    CHECK(due == now);
+                previous = due;
+            }
+        } else {
+            const auto next = expected + 6 * frame;
+            CHECK(clock.deadline(next, true) == next);
+        }
+    }
+
     clock = {};
     const auto t = train(clock);
     CHECK(clock.deadline(t + 1000000) == t + 1000000);
