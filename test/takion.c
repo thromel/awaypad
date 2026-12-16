@@ -8,8 +8,13 @@
 
 #define CHIAKI_UNIT_TEST
 #include "../lib/src/takionsendbuffer.c"
+#include "../lib/src/takion_av.h"
 
 #include "test_log.h"
+
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
 
 #ifndef _WIN32
 #include <arpa/inet.h>
@@ -18,6 +23,64 @@
 #include <sys/time.h>
 #endif
 
+
+static MunitResult test_av_reorder_burst(const MunitParameter params[], void *user)
+{
+	ChiakiReorderQueue queue;
+	munit_assert_int(chiaki_reorder_queue_init_16(&queue, 6, 100), ==, CHIAKI_ERR_SUCCESS);
+	int64_t wait;
+	uint64_t skipped;
+	TakionAVPacketEntry packets[4] = { 0 };
+	for(int i = 0; i < 4; i++)
+	{
+		packets[i].arrival_us = 1000000 + 100 * i;
+		chiaki_reorder_queue_push(&queue, 100 + 2 * i, &packets[i]);
+		TakionAVPacketEntry *entry = takion_av_queue_pull(&queue, packets[i].arrival_us, &wait, &skipped);
+		munit_assert_ptr_equal(entry, i == 0 ? &packets[i] : NULL);
+		munit_assert_uint64(skipped, ==, 0);
+	}
+	// Three interleaved gaps expire 16 ms after each was first observed.
+	for(int i = 1; i < 4; i++)
+	{
+		int64_t deadline = packets[i].arrival_us + TAKION_AV_REORDER_TIMEOUT_US;
+		munit_assert_null(takion_av_queue_pull(&queue, deadline - 1, &wait, &skipped));
+		munit_assert_int64(wait, ==, packets[i].arrival_us);
+		munit_assert_ptr_equal(takion_av_queue_pull(&queue, deadline, &wait, &skipped), &packets[i]);
+		munit_assert_uint64(skipped, ==, 1);
+	}
+	munit_assert_null(takion_av_queue_pull(&queue, 1016300, &wait, &skipped));
+	munit_assert_int64(wait, ==, 0);
+	munit_assert_uint64(queue.count, ==, 0);
+	chiaki_reorder_queue_fini(&queue);
+	return MUNIT_OK;
+}
+
+static MunitResult test_av_reorder_late_packet(const MunitParameter params[], void *user)
+{
+	ChiakiReorderQueue queue;
+	munit_assert_int(chiaki_reorder_queue_init_16(&queue, 6, 101), ==, CHIAKI_ERR_SUCCESS);
+	int64_t wait;
+	uint64_t skipped;
+	TakionAVPacketEntry first = { .arrival_us = 1000000 };
+	TakionAVPacketEntry second = { .arrival_us = 1012000 };
+	TakionAVPacketEntry late = { .arrival_us = 1027999 };
+	chiaki_reorder_queue_push(&queue, 102, &first);
+	chiaki_reorder_queue_push(&queue, 104, &second);
+	munit_assert_ptr_equal(takion_av_queue_pull(&queue, 1016000, &wait, &skipped), &first);
+	munit_assert_uint64(skipped, ==, 1);
+
+	// A later gap still gets its own full window for out-of-order delivery.
+	munit_assert_null(takion_av_queue_pull(&queue, late.arrival_us, &wait, &skipped));
+	munit_assert_int64(wait, ==, second.arrival_us);
+	chiaki_reorder_queue_push(&queue, 103, &late);
+	munit_assert_ptr_equal(takion_av_queue_pull(&queue, late.arrival_us, &wait, &skipped), &late);
+	munit_assert_uint64(skipped, ==, 0);
+	munit_assert_ptr_equal(takion_av_queue_pull(&queue, late.arrival_us, &wait, &skipped), &second);
+	munit_assert_uint64(skipped, ==, 0);
+	munit_assert_int64(wait, ==, 0);
+	chiaki_reorder_queue_fini(&queue);
+	return MUNIT_OK;
+}
 
 static MunitResult test_av_packet_parse(const MunitParameter params[], void *user)
 {
@@ -276,6 +339,16 @@ static MunitResult test_takion_send_after_receive_error(const MunitParameter par
 	info.close_socket = false; // the caller owns the socket (like Senkusha on a PSN connection), so later sends reach the send buffer
 	munit_assert_int(chiaki_takion_connect(&test.takion, &info, NULL), ==, CHIAKI_ERR_SUCCESS);
 
+#if defined(__APPLE__) && TARGET_OS_OSX
+	// The receive socket must retain at least the system's initial capacity.
+	int initial = 0, actual = 0;
+	socklen_t optlen = sizeof(initial);
+	munit_assert_int(getsockopt(peer, SOL_SOCKET, SO_RCVBUF, &initial, &optlen), ==, 0);
+	optlen = sizeof(actual);
+	munit_assert_int(getsockopt(test.takion.sock, SOL_SOCKET, SO_RCVBUF, &actual, &optlen), ==, 0);
+	munit_assert_int(actual, >=, initial);
+#endif
+
 	uint8_t buf[0x100];
 	struct sockaddr_in client_addr;
 	socklen_t client_addr_len = sizeof(client_addr);
@@ -327,6 +400,22 @@ static MunitResult test_takion_send_after_receive_error(const MunitParameter par
 }
 
 MunitTest tests_takion[] = {
+	{
+		"/av_reorder_burst",
+		test_av_reorder_burst,
+		NULL,
+		NULL,
+		MUNIT_TEST_OPTION_NONE,
+		NULL
+	},
+	{
+		"/av_reorder_late_packet",
+		test_av_reorder_late_packet,
+		NULL,
+		NULL,
+		MUNIT_TEST_OPTION_NONE,
+		NULL
+	},
 	{
 		"/av_packet_parse",
 		test_av_packet_parse,

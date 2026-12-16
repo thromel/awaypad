@@ -171,6 +171,39 @@ static MunitResult test_reorder_queue_16(const MunitParameter params[], void *te
 	return MUNIT_OK;
 }
 
+static MunitResult test_reorder_queue_16_wrap(const MunitParameter params[], void *test_user)
+{
+	const ChiakiReorderQueueDropStrategy strategies[] = {
+		CHIAKI_REORDER_QUEUE_DROP_STRATEGY_BEGIN,
+		CHIAKI_REORDER_QUEUE_DROP_STRATEGY_END
+	};
+	for(size_t i=0; i<sizeof(strategies)/sizeof(strategies[0]); i++)
+	{
+		ChiakiReorderQueue queue;
+		ChiakiErrorCode err = chiaki_reorder_queue_init_16(&queue, 2, UINT16_MAX);
+		munit_assert_int(err, ==, CHIAKI_ERR_SUCCESS);
+		chiaki_reorder_queue_set_drop_strategy(&queue, strategies[i]);
+
+		uint64_t seq_num;
+		chiaki_reorder_queue_push(&queue, UINT16_MAX, NULL);
+		munit_assert(chiaki_reorder_queue_pull(&queue, &seq_num, NULL));
+		munit_assert_uint64(seq_num, ==, UINT16_MAX);
+
+		// The first packet after wrap arrives late and must fill the gap.
+		chiaki_reorder_queue_push(&queue, 1, NULL);
+		munit_assert(!chiaki_reorder_queue_pull(&queue, &seq_num, NULL));
+		chiaki_reorder_queue_push(&queue, 0, NULL);
+		munit_assert(chiaki_reorder_queue_pull(&queue, &seq_num, NULL));
+		munit_assert_uint64(seq_num, ==, 0);
+		munit_assert(chiaki_reorder_queue_pull(&queue, &seq_num, NULL));
+		munit_assert_uint64(seq_num, ==, 1);
+		munit_assert_uint64(chiaki_reorder_queue_count(&queue), ==, 0);
+		chiaki_reorder_queue_fini(&queue);
+	}
+
+	return MUNIT_OK;
+}
+
 static MunitResult test_reorder_queue_drop(const MunitParameter params[], void *test_user)
 {
 	ChiakiReorderQueue queue;
@@ -227,6 +260,14 @@ MunitTest tests_reorder_queue[] = {
 	{
 		"/reorder_queue_16",
 		test_reorder_queue_16,
+		NULL,
+		NULL,
+		MUNIT_TEST_OPTION_NONE,
+		NULL
+	},
+	{
+		"/reorder_queue_16_wrap",
+		test_reorder_queue_16_wrap,
 		NULL,
 		NULL,
 		MUNIT_TEST_OPTION_NONE,
