@@ -61,16 +61,32 @@ struct Wake
     static constexpr int maxAttempts = 3;
     int attempts = 0;
     bool active = false;
+    bool waitingForStop = false;
 
-    void start() { attempts = 0; active = true; }
-    void cancel() { active = false; }
+    // Wake notification and the preceding session's quit callback may arrive
+    // in either order. Only arm the first attempt after both have arrived.
+    bool start(bool stopping = false)
+    {
+        attempts = 0;
+        active = true;
+        waitingForStop = stopping;
+        return !waitingForStop;
+    }
+    bool stopped()
+    {
+        if (!active || !waitingForStop)
+            return false;
+        waitingForStop = false;
+        return true;
+    }
+    void cancel() { active = false; waitingForStop = false; }
     bool begin()
     {
-        if (!active || attempts >= maxAttempts)
+        if (!active || waitingForStop || attempts >= maxAttempts)
             return false;
         ++attempts;
         return true;
     }
-    bool retryable() const { return active && attempts < maxAttempts; }
+    bool retryable() const { return active && !waitingForStop && attempts < maxAttempts; }
 };
 }

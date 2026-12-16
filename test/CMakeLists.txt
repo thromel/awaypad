@@ -43,7 +43,15 @@ endif()
 
 if(CHIAKI_ENABLE_GUI)
 	find_package(Threads REQUIRED)
-	find_package(Qt6 REQUIRED COMPONENTS Core Widgets Concurrent Network)
+	find_package(Qt6 REQUIRED COMPONENTS Core Widgets Concurrent Network Quick Qml)
+
+	add_executable(chiaki-psnlifecycle psnlifecycle.cpp ../gui/res/resources.qrc)
+	set_target_properties(chiaki-psnlifecycle PROPERTIES AUTOMOC ON AUTORCC ON)
+	target_include_directories(chiaki-psnlifecycle PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../gui/include")
+	target_link_libraries(chiaki-psnlifecycle PRIVATE Qt6::Quick Qt6::Qml chiaki-lib)
+	target_compile_features(chiaki-psnlifecycle PRIVATE cxx_std_17)
+	add_test(NAME psnlifecycle COMMAND chiaki-psnlifecycle "${CMAKE_CURRENT_SOURCE_DIR}/../gui/src/qml")
+
 	add_executable(chiaki-psnhostmatch psnhostmatch.cpp)
 	target_include_directories(chiaki-psnhostmatch PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../gui/include")
 	target_link_libraries(chiaki-psnhostmatch PRIVATE Qt6::Core)

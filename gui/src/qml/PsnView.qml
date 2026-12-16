@@ -13,6 +13,10 @@ Rectangle {
     function stop() {
         if (cancelling)
             return;
+        if (!Chiaki.psnBusy) {
+            root.showMainView();
+            return;
+        }
         cancelling = true;
         const closing = !!Chiaki.session;
         Chiaki.psnCancel(false);
@@ -41,14 +45,24 @@ Rectangle {
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
-            text: Chiaki.psnStatus || qsTr("Connecting through PSN…")
+            text: Chiaki.psnStatus || qsTr("Select a console to connect.")
         }
         RowLayout {
             Layout.alignment: Qt.AlignHCenter
             Button {
-                visible: Chiaki.psnCanReconnect
-                text: qsTr("Retry connection")
-                onClicked: Chiaki.retryPsn()
+                visible: !Chiaki.psnBusy && !!Chiaki.psnStatus
+                text: Chiaki.psnNeedsLogin ? qsTr("Sign in")
+                    : Chiaki.psnCanReconnect ? qsTr("Retry connection") : qsTr("Retry")
+                onClicked: {
+                    if (Chiaki.psnNeedsLogin) {
+                        root.showPSNTokenDialog(false, true);
+                        return;
+                    }
+                    const reconnect = Chiaki.psnCanReconnect;
+                    Chiaki.retryPsn();
+                    if (!reconnect)
+                        root.showMainView();
+                }
             }
             Button {
                 enabled: !view.cancelling

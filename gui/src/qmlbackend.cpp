@@ -624,6 +624,8 @@ void QmlBackend::teardownSession()
     }
     session->deleteLater();
     session = nullptr;
+    if (psn_wake.stopped() && session_info.settings == settings)
+        psn_reconnect_timer->start(PSN_INTERNET_WAIT_SECONDS * 1000);
 }
 
 void QmlBackend::openLaptopSettings(bool diagnosticsTab)
@@ -719,11 +721,11 @@ void QmlBackend::resumeFromSleep()
         }
         else
         {
-            psn_wake.start();
+            if (psn_wake.start(session != nullptr))
+                psn_reconnect_timer->start(PSN_INTERNET_WAIT_SECONDS * 1000);
             setPsnStatus(tr("Waiting for the network after wake…"), true);
             setConnectState(PsnConnectState::WaitingForInternet);
             emit showPsnView();
-            psn_reconnect_timer->start(PSN_INTERNET_WAIT_SECONDS * 1000);
         }
     }
 }
@@ -2762,9 +2764,9 @@ void QmlBackend::beginWakeAttempt()
     if (!psn_wake.begin())
         return;
     if (session || !samePsnTarget(session_info)) {
+        psn_wake.cancel();
         if (!session)
-            psn_wake.cancel();
-        failPsnRequest(tr("Could not resume the previous connection."), false, false);
+            failPsnRequest(tr("Could not resume the previous connection."), false, false);
         return;
     }
     requestPsnSession(session_info);

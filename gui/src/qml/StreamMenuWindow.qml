@@ -106,6 +106,19 @@ Window {
                     else
                         streamMenuWindow.mainViewRequested();
                 }
+                KeyNavigation.right: disconnectButton
+                Keys.onReturnPressed: clicked()
+                Keys.onEscapePressed: streamMenuWindow.closeRequested()
+            }
+
+            ToolButton {
+                id: disconnectButton
+                Layout.rightMargin: 16
+                text: qsTr("Disconnect")
+                enabled: !!Chiaki.session
+                activeFocusOnTab: true
+                onClicked: Chiaki.stopSession(false)
+                KeyNavigation.left: closeButton
                 KeyNavigation.right: volumeSlider
                 Keys.onReturnPressed: clicked()
                 Keys.onEscapePressed: streamMenuWindow.closeRequested()
@@ -127,7 +140,7 @@ Window {
                 stepSize: 1
                 value: Chiaki.settings.audioVolume
                 onMoved: Chiaki.settings.audioVolume = value
-                KeyNavigation.left: closeButton
+                KeyNavigation.left: disconnectButton
                 KeyNavigation.right: muteButton
                 Keys.onEscapePressed: streamMenuWindow.closeRequested()
 
