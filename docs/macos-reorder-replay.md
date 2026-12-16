@@ -11,7 +11,7 @@ Run from the checkout root with the built-in cases, or add one private packet ti
 
 For a new capture, add `CHIAKI_CAPTURE_REORDER=1` to the [frame study launch](macos-frame-study.md#compare-two-live-policies-on-one-connection) with frame diagnostics enabled. Pacing comparison is optional. Capture stops at 60 seconds or 131,072 video units, whichever comes first. Disconnect normally and let the app finish writing before reading the file.
 
-To collect the file, see [Optional video unit replay](macos-frame-study.md#optional-video-unit-replay). Use a single session per invocation. Keep the file outside the repository. The optional input has six unsigned decimal columns without a header, in arrival order.
+Use a single session per invocation. Keep the file outside the repository. The optional input has six unsigned decimal columns without a header, in arrival order.
 
 | Column | Meaning |
 | --- | --- |

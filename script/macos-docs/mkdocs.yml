@@ -30,6 +30,13 @@ theme:
       toggle:
         icon: material/weather-sunny
         name: Switch to light mode
+use_directory_urls: false
+nav:
+  - Mac guide: index.md
+  - Frame timing: macos-frame-study.md
+  - Packet replay: macos-reorder-replay.md
+  - Packaging: macos-packaging.md
+  - Dependency notices: macos-notices.md
 plugins: []
 markdown_extensions:
   - tables

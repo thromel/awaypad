@@ -87,6 +87,8 @@ You can also open **Settings → Keys → Laptop controls and preview**, or pres
 | Keyboard | WASD moves the left stick. IJKL moves the right stick. Hold Shift for half speed. |
 | Keyboard + pointer camera | Adds right-stick motion from the mouse or trackpad inside the window. IJKL takes priority. The camera recenters after 45 ms without motion or when the pointer leaves. |
 
+**Experimental controls.** Check stick movement in the offline preview. During a remote test, menu navigation worked but the game did not respond to a pointer sweep. Keep your original profile available.
+
 Both laptop layouts enable keyboard input and show any keys they override before saving. Opposite directions cancel until one is released. Other bindings remain available. With the default map, Return is Cross, Backspace is Circle, the arrows are the D-pad, 1 and 4 are L2 and R2, T clicks the touchpad, and O opens Options. With Mouse Touchpad enabled, left dragging still swipes and a secondary click presses the pad. The pointer stays free and can reach the window edge. Use IJKL for a continuous turn.
 
 ## Inspect frame timing
@@ -143,7 +145,23 @@ In a separate test, both renderers averaged **59.99 fps** playing the same 1080p
 
 Each renderer ran four times for 900 frames per run on the M5 Pro. The table shows the averages. Both renderers were loaded and warmed up before each run, with one active during measurement. These figures cover the standalone video replay. The full app also handles the interface, network, audio and controller input.
 
-Over PSN, network stalls can still interrupt playback. Neither benchmark measures controller-to-screen latency.
+Neither benchmark measures controller-to-screen latency.
+
+### Remote playback over PSN
+
+On the same Mac, a remote 1080p60 HEVC session with a 20 Mbps target showed why a fast renderer alone cannot prevent every pause.
+
+| Measured during play | Prediction enabled | Immediate release |
+| --- | ---: | ---: |
+| Distinct presentations per second | 58.84 | 58.50 |
+| Pauses above 50 ms per minute | 6.10 | 8.77 |
+| Decoder output to display, median | 10.47 ms | 11.44 ms |
+| Decoder output to display, 95th percentile | 31.89 ms | 18.52 ms |
+| Received video bitrate | 8.88 Mbps | 9.22 Mbps |
+
+Both modes used Metal. The [frame study](macos-frame-study.md) alternated the two policies in three complete pairs on one connection, with about 7½ minutes of visible playback per mode. A display lock interrupted the fourth pair. Scene complexity and network conditions varied.
+
+Prediction reduced long pauses in this sample. The slowest frames took longer to reach the display. Of 112 pauses above 50 ms, 69 coincided with a gap in incoming media and a receive call lasting over 50 ms. Those measurements cannot distinguish the console, the network and local scheduling. The [packet replay](macos-reorder-replay.md) tests how much a different reorder deadline could help once traffic resumes.
 
 ## Compare or roll back
 
