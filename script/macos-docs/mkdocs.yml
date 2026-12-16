@@ -1,0 +1,39 @@
+site_name: chiaki-ng for Apple Silicon
+site_url: https://tanzimhromel.com/chiaki-ng/
+site_description: Build the unofficial Apple Silicon fork of chiaki-ng and test native Metal video, frame pacing and PSN console discovery on macOS.
+repo_name: thromel/chiaki-ng
+repo_url: https://github.com/thromel/chiaki-ng
+edit_uri: ""
+copyright: Unofficial fork by thromel · Based on chiaki-ng and Chiaki · No affiliation with Sony Interactive Entertainment
+theme:
+  name: material
+  custom_dir: overrides
+  logo: images/chiaking.svg
+  favicon: images/chiaking.svg
+  font: false
+  features:
+    - navigation.top
+    - toc.integrate
+    - content.code.copy
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: black
+      accent: indigo
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: black
+      accent: lime
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+plugins: []
+markdown_extensions:
+  - tables
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - toc:
+      permalink: true

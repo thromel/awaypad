@@ -1,17 +1,14 @@
-# Apple Silicon development build
+# PS5 Remote Play on Apple Silicon
 
-This fork builds a local ARM64 app from chiaki-ng. It retains the upstream version number. The build script makes a separate, ad-hoc signed bundle. It does not replace anything in Applications.
+[thromel’s unofficial fork](https://github.com/thromel/chiaki-ng) of [chiaki-ng](https://github.com/chiaki-ng/chiaki-ng) adds native Metal video for compatible PS5 streams, adjusts frame pacing and helps you reconnect to a renamed console over PlayStation Network (PSN).
 
-## What changes during playback
+**Build from source to try these changes.** The build below creates a separate, locally signed app and keeps your existing installation in place.
 
-- For a remote PS5 at 60 fps, direct frame mapping can keep compatible SDR frames on the GPU from VideoToolbox to Metal. Select the Vulkan backend, automatic or VideoToolbox decoding, and a Fast, Default or High Quality preset. Leave display color overrides unset. Menus, overlays, HDR and unsupported surfaces use the composited path.
-- The native layer submits frames as they arrive. On macOS 14 or later it requests a refresh rate up to 120 Hz while visible. This can use more power. It does not turn a 60 fps stream into 120 fps video.
-- The pacer limits pending frames. After three recurring delivery gaps it can briefly hold frames for up to 50 ms ahead of the next predicted gap. This trades some delay near a predicted interruption for a shorter visible pause. An incorrect prediction drains gradually. Network stalls can still interrupt playback.
-- When exactly one PS5 has a new PSN name and there is one registration, you can verify its identity before reusing the pairing. This build also skips UPnP port mapping. Connections that depend on UPnP may fail.
+[Build the app](#build-the-app) · [Configure Metal](#configure-metal) · [See the playback results](#playback-results)
 
-## Build
+## Build the app
 
-Use a native ARM64 shell with Xcode Command Line Tools, Homebrew and Python 3.9 or newer. Install the build dependencies, including Qt WebEngine for the packaged app.
+Use a native ARM64 shell on an Apple Silicon Mac with Xcode Command Line Tools, Homebrew and Python 3.10 or newer. Clone the fork and install its dependencies, including Qt WebEngine for the packaged app.
 
 ```sh
 git clone --recurse-submodules https://github.com/thromel/chiaki-ng.git
@@ -21,17 +18,29 @@ brew install cmake ninja pkgconf python qt@6 qtwebengine ffmpeg opus openssl@3 \
   sdl2-compat sdl3 vulkan-headers vulkan-loader
 ```
 
-The Vulkan fallback needs a signed ARM64-compatible `libMoltenVK.dylib` and its matching `MoltenVK_icd.json`. By default packaging reads these from an existing installation at `/Applications/chiaki-ng.app/Contents/Resources/vulkan/icd.d`. To build without that installation, set `CHIAKI_MOLTENVK_DIR` to a directory containing both files. See the [macOS ARM workflow](../.github/workflows/build-macos-arm.yml) for the MoltenVK archive and directory layout.
+### Prepare MoltenVK
+
+The Vulkan fallback needs a signed ARM64-compatible `libMoltenVK.dylib` and its matching `MoltenVK_icd.json`. If you already have both in `/Applications/chiaki-ng.app/Contents/Resources/vulkan/icd.d`, skip to [Compile and package](#compile-and-package).
+
+Otherwise, download the [MoltenVK macOS archive](https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-macos.tar) used by the [macOS build workflow](https://github.com/thromel/chiaki-ng/blob/main/.github/workflows/build-macos-arm.yml). With the archive in Downloads, run these commands from the repository root.
+
+```sh
+mkdir -p build/deps
+tar -xf "$HOME/Downloads/MoltenVK-macos.tar" -C build/deps
+export CHIAKI_MOLTENVK_DIR="$PWD/build/deps/MoltenVK/MoltenVK/dynamic/dylib/macOS"
+```
+
+### Compile and package
 
 ```sh
 ./script/build_and_run.sh --build-only
 ```
 
-This creates a Python environment in `build/local/py`, builds Release with CMake and Ninja, runs CTest and verifies the packaged app. The package targets the build host’s macOS major and minor version. It is intended for local testing.
+The script creates a Python environment in `build/local/py`, builds Release with CMake and Ninja, runs CTest and verifies the app bundle. The app keeps the upstream version number. Its minimum macOS version matches the build machine’s major and minor version.
 
-## Test without connecting
+### Test without connecting
 
-Run the extra graphics tests from a logged-in Mac desktop. They exercise the Metal renderer, layer lifecycle and composited fallback without contacting a console.
+Run the graphics tests from a logged-in Mac desktop. They exercise the Metal renderer, window layer and composited fallback without contacting a console.
 
 ```sh
 ./script/test_macos_metal.sh
@@ -39,15 +48,56 @@ Run the extra graphics tests from a logged-in Mac desktop. They exercise the Met
 ./script/test_macos_playback.sh
 ```
 
-## Try the app
+## Configure Metal
 
-Close other Chiaki instances first. The app shares existing preferences and registrations. If auto-connect is enabled, launching can wake your console.
+Close other Chiaki instances first. **The app shares your existing preferences and registrations.** If auto-connect is enabled, opening it can wake your PS5.
 
 ```sh
 open "$(cat build/packaged-path)"
 ```
 
-You can switch off native Metal for the current launch in Settings. For a one-launch comparison, pass one of these environment variables when opening the app.
+For a remote PS5 session over PSN, use these settings. Restart the app if prompted.
+
+| Setting | Value |
+| --- | --- |
+| PS5 remote stream | 60 fps, SDR |
+| Renderer backend | Vulkan |
+| Hardware Decoder | Auto or VideoToolbox |
+| Zero-Copy | Enabled |
+| Frame Delivery | Direct Mapping |
+| Native Metal video | Enabled for this launch |
+| Video preset | Fast, Default or High Quality |
+| Display color overrides | Leave unset |
+
+Vulkan handles the interface. Compatible frames go directly from VideoToolbox to Metal. Enable **Show Stream Stats During Gameplay** to check which renderer is active. Menus, overlays, HDR and unsupported video formats use the composited path.
+
+On macOS 14 or later the native layer requests up to 120 Hz while visible. This gives a 60 fps stream more opportunities to display arriving frames and can use more power. The PS5 still sends at most 60 frames per second with this profile.
+
+## Reconnect a renamed PS5
+
+If PSN returns one PS5 and you have one registered PS5 with a different name, the app can offer a one-time identity check. Confirm only if you recognize the console. Keep the existing registration in place.
+
+This build skips UPnP port mapping. Connections that depend on UPnP may fail. See the [upstream remote connection guide](https://chiaki-ng.github.io/chiaki-ng/setup/remoteconnection/) for general setup.
+
+## Playback results
+
+Two remote sessions on the same M5 Pro used 1080p60 HEVC with a 20 Mbps target. Both builds used Metal. The comparison counts only visible playback and excludes 200 ms at each end of each visible period.
+
+| Measurement | [Previous Metal build](https://github.com/thromel/chiaki-ng/commit/b806dbd5) | [Pacing build](https://github.com/thromel/chiaki-ng/commit/53ac7a2f) |
+| --- | ---: | ---: |
+| Visible time | 103.0 s | 61.2 s |
+| Presented frames per second | 56.60 | 58.44 |
+| Skipped presentations | 4.82% | 1.41% |
+| 95th percentile frame interval | 33.33 ms | 33.33 ms |
+| Longest frame interval | 121.82 ms | 108.34 ms |
+
+Metal reported fewer skipped presentations in the second session. A zero presentation timestamp counted as a skip. Network conditions and scenes varied between runs. **Neither session sustained 60 fps**, and these measurements cannot establish controller-to-screen latency.
+
+The pacer can briefly hold frames for up to 50 ms before a predicted interruption. This can soften a pause at the cost of some delay near the gap. If the gap never arrives, the pacer gradually releases the held frames. Network stalls can still interrupt playback.
+
+## Compare or roll back
+
+Switch off **Native Metal video** in Settings for the current launch to compare renderers. For a one-launch test, quit the app and use an environment variable.
 
 | Variable | Effect |
 | --- | --- |
@@ -55,4 +105,10 @@ You can switch off native Metal for the current launch in Settings. For a one-la
 | `CHIAKI_DISABLE_NATIVE_METAL=1` | Keep the composited renderer. |
 | `CHIAKI_DISABLE_GAP_PACING=1` | Bypass the PSN pacing queue and its native Metal handoff. |
 
-For example, after quitting the app, run `open --env CHIAKI_DISABLE_HIGH_REFRESH=1 "$(cat build/packaged-path)"`. To go back to the previous build, quit this one and open your existing installation. Keep your saved settings and registration in place.
+To test without the refresh request, run this command.
+
+```sh
+open --env CHIAKI_DISABLE_HIGH_REFRESH=1 "$(cat build/packaged-path)"
+```
+
+To return to your previous build, quit the test app and open your original installation. Keep your settings and registration in place.
