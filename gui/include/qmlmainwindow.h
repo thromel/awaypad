@@ -32,6 +32,7 @@ extern "C" {
 #include <vulkan/vulkan_wayland.h>
 #elif defined(Q_OS_MACOS)
 #include <vulkan/vulkan_metal.h>
+#include "macvideoplane.h"
 #elif defined(Q_OS_WIN)
 #include <vulkan/vulkan_win32.h>
 #endif
@@ -58,6 +59,8 @@ class QmlMainWindow : public QWindow
 {
     Q_OBJECT
     Q_PROPERTY(bool hasVideo READ hasVideo NOTIFY hasVideoChanged)
+    Q_PROPERTY(bool videoPlaneClear READ videoPlaneClear WRITE setVideoPlaneClear NOTIFY videoPlaneClearChanged)
+    Q_PROPERTY(bool nativeMetalEnabled READ nativeMetalEnabled WRITE setNativeMetalEnabled NOTIFY nativeMetalEnabledChanged)
     Q_PROPERTY(int droppedFrames READ droppedFrames NOTIFY droppedFramesChanged)
     Q_PROPERTY(bool keepVideo READ keepVideo WRITE setKeepVideo NOTIFY keepVideoChanged)
     Q_PROPERTY(bool loadingTransitionComplete READ loadingTransitionComplete NOTIFY loadingTransitionCompleteChanged)
@@ -110,6 +113,13 @@ public:
     void setSettings(Settings *new_settings);
 
     bool hasVideo() const;
+    bool videoPlaneClear() const { return video_plane_clear; }
+    void setVideoPlaneClear(bool clear);
+    bool nativeMetalEnabled() const { return native_metal_enabled; }
+    void setNativeMetalEnabled(bool enabled);
+#ifdef Q_OS_MACOS
+    bool metalVideoVisible() const { return metal_plane && metal_plane->visible(); }
+#endif
     int droppedFrames() const;
     void increaseDroppedFrames();
 
@@ -172,6 +182,8 @@ public slots:
 
 signals:
     void hasVideoChanged();
+    void videoPlaneClearChanged();
+    void nativeMetalEnabledChanged();
     void droppedFramesChanged();
     void keepVideoChanged();
     void videoModeChanged();
@@ -280,6 +292,15 @@ private:
     bool effectiveFrameMixerEnabled(const struct pl_render_params *render_params = nullptr) const;
     bool configuredFrameMixerEnabledForScheduling() const;
     bool has_video = false;
+    bool video_plane_clear = false;
+    bool native_metal_enabled = false;
+#ifdef Q_OS_MACOS
+    std::unique_ptr<MacVideoPlane> metal_plane;
+    AVFrame *metal_last_frame = nullptr;
+    void updateMetalEligibility();
+    void suspendMetalVideo(bool redraw);
+    bool presentMetalVideo(AVFrame *frame);
+#endif
     struct pl_queue_params qparams;
     struct pl_frame_mix frame_mix;
     // frame_mix points at frames owned by placebo_queue, and pl_queue_reset frees them, so

@@ -30,6 +30,19 @@ Item {
     property bool sessionStopDialogActive: false
     property bool sessionPinDialogActive: false
 
+    // Check the triggers as well as the animated items. A fade starts with
+    // zero opacity and can outlast the state that requested it.
+    readonly property bool clearForVideoPlane:
+        view.StackView.status === StackView.Active && view.visible && view.opacity === 1
+        && Chiaki.session?.connected === true && Chiaki.window.hasVideo
+        && Chiaki.window.loadingTransitionComplete && !(Chiaki.settings.audioVideoDisabled & 0x02)
+        && !sessionLoading && !sessionError && !loadingView.visible
+        && !Chiaki.session.cantDisplay && !cantDisplayMessage.visible
+        && !networkIndicatorTimer.running && !networkIndicator.visible
+        && !menuController.open && !menuController.closing
+        && !sessionStopDialogActive && !separateSessionStopWindow.visible
+        && !sessionPinDialogActive && !separateSessionPinWindow.visible
+
     function grabInput(item) {
         Chiaki.window.grabInput();
         restoreFocusItems.push(hostWindow ? hostWindow.activeFocusItem : null);
@@ -280,6 +293,7 @@ Item {
     }
 
     RoundButton {
+        id: networkIndicator
         anchors {
             right: parent.right
             top: parent.top

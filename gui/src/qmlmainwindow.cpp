@@ -167,6 +167,9 @@ public:
         valueFont.setPixelSize(18);
         valueFont.setBold(true);
 
+#ifdef Q_OS_MACOS
+        makeRow(tr("video"), QColor(QStringLiteral("#90caf9")), titleFont, valueFont, rendererValue);
+#endif
         bitrateRow = makeRow(tr("Mbps"), QColor(QStringLiteral("#00a7ff")), titleFont, valueFont, bitrateValue);
         queueRow = makeRow(tr("queue depth avg"), QColor(QStringLiteral("#90caf9")), titleFont, valueFont, queueDepthValue);
         pendingRow = makeRow(tr("pending frame age"), QColor(QStringLiteral("#90caf9")), titleFont, valueFont, pendingAgeValue);
@@ -250,9 +253,16 @@ public:
         else
             bitrateValue->clear();
 
-        queueRow->setVisible(true);
+        bool native = false;
+#ifdef Q_OS_MACOS
+        native = owner && owner->metalVideoVisible();
+        rendererValue->setText(native ? QStringLiteral("Metal") :
+            (owner && owner->runtimeRendererBackend() == int(RenderBackend::OpenGL)
+                ? QStringLiteral("OpenGL") : QStringLiteral("Vulkan")));
+#endif
+        queueRow->setVisible(!native);
         queueDepthValue->setText(QString::number(owner ? owner->queueDepthAverage() : 0.0, 'f', 1));
-        pendingRow->setVisible(true);
+        pendingRow->setVisible(!native);
         pendingAgeValue->setText(tr("%1 ms").arg((owner ? owner->pendingFrameAge() : 0.0) * 1000.0, 0, 'f', 0));
 
         packetLossRow->setVisible(hasSession);
@@ -284,6 +294,9 @@ private:
     QWidget *packetLossRow = nullptr;
     QWidget *droppedFramesRow = nullptr;
     QWidget *lostFramesRow = nullptr;
+#ifdef Q_OS_MACOS
+    QLabel *rendererValue = nullptr;
+#endif
     QLabel *bitrateValue = nullptr;
     QLabel *queueDepthValue = nullptr;
     QLabel *pendingAgeValue = nullptr;
@@ -2556,6 +2569,11 @@ QmlMainWindow::QmlMainWindow(const StreamSessionConnectInfo &connect_info)
 QmlMainWindow::~QmlMainWindow()
 {
     Q_ASSERT(!placebo_swapchain);
+#ifdef Q_OS_MACOS
+    backend->setAcceptMetalSurface(false);
+    suspendMetalVideo(false);
+    metal_plane.reset();
+#endif
 
     // A normal exit isn't a crash, whether or not Vulkan showed a frame or the queued clear ran
     if (settings && render_backend == RenderBackend::Vulkan) {
@@ -2754,10 +2772,85 @@ void QmlMainWindow::setKeepVideo(bool keep)
     emit keepVideoChanged();
 }
 
+void QmlMainWindow::setVideoPlaneClear(bool clear)
+{
+    if (video_plane_clear == clear)
+        return;
+    video_plane_clear = clear;
+#ifdef Q_OS_MACOS
+    updateMetalEligibility();
+#endif
+    emit videoPlaneClearChanged();
+}
+
+void QmlMainWindow::setNativeMetalEnabled(bool enabled)
+{
+    if (native_metal_enabled == enabled)
+        return;
+    native_metal_enabled = enabled;
+#ifdef Q_OS_MACOS
+    updateMetalEligibility();
+#endif
+    emit nativeMetalEnabledChanged();
+}
+
+#ifdef Q_OS_MACOS
+void QmlMainWindow::updateMetalEligibility()
+{
+    const bool allowed = native_metal_enabled && metal_plane && metal_plane->valid() &&
+        video_plane_clear && has_video && session && !grab_input && !overlay_interaction_active.loadAcquire() &&
+        loading_transition_complete.loadAcquire() && isExposed() && bypass_frame_queue &&
+        (video_preset == VideoPreset::Fast || video_preset == VideoPreset::Default ||
+         video_preset == VideoPreset::HighQuality) &&
+        !settings->GetDisplayTargetTrc() && !settings->GetDisplayTargetPrim() &&
+        !settings->GetDisplayTargetPeak() && !settings->GetDisplayTargetContrast();
+    if (backend)
+        backend->setAcceptMetalSurface(allowed);
+    if (!allowed)
+        suspendMetalVideo(true);
+}
+
+void QmlMainWindow::suspendMetalVideo(bool redraw)
+{
+    if (!metal_last_frame)
+        return;
+    metal_plane->hide();
+    // The console may stop sending frames while a dialog is open. Reuse the
+    // latest surface immediately so the background never jumps back to startup.
+    ChiakiFfmpegFrame last = {};
+    last.frame = std::exchange(metal_last_frame, nullptr);
+    if (redraw && session && backend && backend->prepareFrameForPresentation(last, false))
+        presentFrame(last, 0);
+    else
+        av_frame_free(&last.frame);
+}
+
+bool QmlMainWindow::presentMetalVideo(AVFrame *frame)
+{
+    if (!backend->acceptsMetalSurface() || !backend->zeroCopy() || !isExposed())
+        return false;
+    bool dropped = false;
+    if (!metal_plane->submit(frame, int(video_mode), zoom_factor,
+            video_preset == VideoPreset::HighQuality, settings->GetVSyncEnabled(), &dropped))
+        return false;
+    if (dropped) {
+        dropped_frames_current.fetchAndAddRelaxed(1);
+        av_frame_free(&frame);
+    } else {
+        av_frame_free(&metal_last_frame);
+        metal_last_frame = frame;
+    }
+    return true;
+}
+#endif
+
 void QmlMainWindow::grabInput()
 {
     setCursor(Qt::ArrowCursor);
     grab_input++;
+#ifdef Q_OS_MACOS
+    updateMetalEligibility();
+#endif
     if (session)
         session->BlockInput(grab_input);
 }
@@ -2767,6 +2860,9 @@ void QmlMainWindow::releaseInput()
     if (!grab_input)
         return;
     grab_input--;
+#ifdef Q_OS_MACOS
+    updateMetalEligibility();
+#endif
     if (!grab_input && has_video && settings->GetHideCursor())
         setCursor(Qt::BlankCursor);
     if (session)
@@ -2806,6 +2902,11 @@ void QmlMainWindow::armVerbosePlaceboQuietWindow()
 void QmlMainWindow::setOverlayInteractionActive(bool active)
 {
     const int previous = overlay_interaction_active.fetchAndStoreRelaxed(active ? 1 : 0);
+#ifdef Q_OS_MACOS
+    if (previous != int(active) && qEnvironmentVariableIsSet("CHIAKI_VERIFY_METAL"))
+        qCInfo(chiakiGui) << "[metal] overlay" << int(active);
+    updateMetalEligibility();
+#endif
     if (active) {
         armQuickNeedSync("overlay_interaction_active");
         scheduleUpdate(true, UpdateRequestReason::Unknown);
@@ -2871,6 +2972,9 @@ QmlMainWindow::VideoPreset QmlMainWindow::videoPreset() const
 void QmlMainWindow::setVideoPreset(VideoPreset preset)
 {
     video_preset = preset;
+#ifdef Q_OS_MACOS
+    updateMetalEligibility();
+#endif
     schedule_frame_mixer_active.storeRelaxed(configuredFrameMixerEnabledForScheduling() ? 1 : 0);
     emit videoPresetChanged();
 }
@@ -2926,6 +3030,15 @@ void QmlMainWindow::show()
             showMaximized();
         setWindowAdjustable(true);
     }
+#ifdef Q_OS_MACOS
+    if (bypass_frame_queue && render_backend == RenderBackend::Vulkan && !metal_plane) {
+        metal_plane = std::make_unique<MacVideoPlane>(reinterpret_cast<void *>(winId()), [this] {
+            qCWarning(chiakiGui) << "Native Metal presentation failed, resuming composited video";
+            updateMetalEligibility();
+        });
+        updateMetalEligibility();
+    }
+#endif
 }
 
 namespace {
@@ -3019,6 +3132,20 @@ void QmlMainWindow::presentFrame(ChiakiFfmpegFrame frame, int32_t frames_lost, q
 
     if (!frame.frame)
         return;
+
+#ifdef Q_OS_MACOS
+    if (frame.frame->format == AV_PIX_FMT_VIDEOTOOLBOX) {
+        if (presentMetalVideo(frame.frame))
+            return;
+        // Includes unsupported color formats, backpressure, and UI transitions.
+        if (!backend->prepareFrameForPresentation(frame, false)) {
+            av_frame_free(&frame.frame);
+            suspendMetalVideo(true);
+            return;
+        }
+    }
+    suspendMetalVideo(false);
+#endif
 
     if (bypass_frame_queue) {
         {
@@ -4835,6 +4962,9 @@ void QmlMainWindow::doneOpenGLContextCurrent()
 void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
 {
     bypass_frame_queue = settings->GetDirectFrameMapping();
+#ifdef Q_OS_MACOS
+    native_metal_enabled = !qEnvironmentVariableIsSet("CHIAKI_DISABLE_NATIVE_METAL");
+#endif
     render_backend = settings->GetRenderBackend();
     setSurfaceType(render_backend == RenderBackend::Vulkan ? QWindow::VulkanSurface : QWindow::OpenGLSurface);
     qparams = {};
@@ -5161,6 +5291,10 @@ renderer_backend_ready:
     connect(backend, &QmlBackend::sessionChanged, this, [this, exit_app_on_stream_exit](StreamSession *s) {
         const bool preserve_startup_warmup = s && startup_warmup_preserve_next_session_change;
         startup_warmup_preserve_next_session_change = false;
+#ifdef Q_OS_MACOS
+        backend->setAcceptMetalSurface(false);
+        suspendMetalVideo(false);
+#endif
         session = s;
         stream_session_active.storeRelease(s ? 1 : 0);
         startup_video_visible_generation.fetchAndAddRelaxed(1);
@@ -5414,6 +5548,12 @@ void QmlMainWindow::update()
     // A hidden window has no swapchain. Retrying a pending frame here
     // reschedules render forever. Expose/resize will redraw the latest frame.
     if (!isExposed() || width() <= 0 || height() <= 0)
+        return;
+    // A completed Vulkan swap can request another update. Do not resubmit
+    // the old background underneath an unobstructed Metal video plane.
+    if (metalVideoVisible() && backend->acceptsMetalSurface() && !hasBufferedWork() &&
+            !quick_need_sync.loadAcquire() && !quick_need_render.loadAcquire() &&
+            !swapchain_recreate_pending.loadAcquire())
         return;
 #endif
 
@@ -5868,6 +6008,9 @@ void QmlMainWindow::drainDeferredSwaps()
 
 void QmlMainWindow::updatePlacebo()
 {
+#ifdef Q_OS_MACOS
+    updateMetalEligibility();
+#endif
     renderparams_changed = true;
     schedule_frame_mixer_active.storeRelaxed(configuredFrameMixerEnabledForScheduling() ? 1 : 0);
 }
@@ -7758,6 +7901,10 @@ bool QmlMainWindow::event(QEvent *event)
             event->ignore();
             return true;
         }
+#ifdef Q_OS_MACOS
+        backend->setAcceptMetalSurface(false);
+        suspendMetalVideo(false);
+#endif
         if (quick_render->thread() == QThread::currentThread())
             destroySwapchain();
         else
@@ -7771,6 +7918,9 @@ bool QmlMainWindow::event(QEvent *event)
 
     switch (event->type()) {
     case QEvent::Expose:
+#ifdef Q_OS_MACOS
+        updateMetalEligibility();
+#endif
         if (isExposed())
             updateSwapchain();
         else
@@ -7786,7 +7936,17 @@ bool QmlMainWindow::event(QEvent *event)
             settings->SetStreamGeometry(geometry());
         updateStatsOverlayGeometry();
         break;
+#ifdef Q_OS_MACOS
+    case QEvent::DevicePixelRatioChange:
+        suspendMetalVideo(true);
+        if (isExposed())
+            updateSwapchain();
+        break;
+#endif
     case QEvent::Resize:
+#ifdef Q_OS_MACOS
+        suspendMetalVideo(true);
+#endif
         if(!session && isWindowAdjustable())
             settings->SetGeometry(geometry());
         else if(session && settings->GetWindowType() == WindowType::AdjustableResolution && isStreamWindowAdjustable())

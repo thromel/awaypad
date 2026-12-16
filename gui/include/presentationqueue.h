@@ -4,6 +4,9 @@
 
 #include "periodicgap.h"
 #include <chiaki/ffmpegdecoder.h>
+extern "C" {
+#include <libavutil/hwcontext.h>
+}
 
 #include <array>
 #include <cstdint>
@@ -55,14 +58,22 @@ public:
         item.lost = lost;
         item.arrival = arrival;
 
+        // Opening a menu can change the representation of the same video
+        // between a VideoToolbox surface and its mapped NV12 planes.
+        int contentFormat = frame.frame->format;
+        if (contentFormat == AV_PIX_FMT_VIDEOTOOLBOX && frame.frame->hw_frames_ctx) {
+            const auto *ctx = reinterpret_cast<const AVHWFramesContext *>(frame.frame->hw_frames_ctx->data);
+            contentFormat = ctx->sw_format;
+        }
+
         std::lock_guard<std::mutex> lock(mutex);
-        if (frame.frame->width != width || frame.frame->height != height || frame.frame->format != format) {
+        if (frame.frame->width != width || frame.frame->height != height || contentFormat != format) {
             while (count)
                 pop();
             timing = {};
             width = frame.frame->width;
             height = frame.frame->height;
-            format = frame.frame->format;
+            format = contentFormat;
         }
         item.due = timing.deadline(arrival);
         if (count == capacity)

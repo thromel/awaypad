@@ -81,6 +81,10 @@ endif()
 
 if(APPLE)
 	list(APPEND SOURCE_FILES
+		include/metalvideo.h
+		src/metalvideo.mm
+		include/macvideoplane.h
+		src/macvideoplane.mm
 		include/macMicPermission.h
 		src/macMicPermission.m
 		include/macWakeSleep.h
@@ -144,7 +148,10 @@ if(NOT CHIAKI_ENABLE_FFMPEG_DECODER)
 	message(FATAL_ERROR "Chiaki GUI requires CHIAKI_ENABLE_FFMPEG_DECODER=ON")
 endif()
 if(APPLE)
-	target_link_libraries(chiaki "-framework AVFoundation" "-framework IOKit")
+	set_target_properties(chiaki PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED YES)
+	set_source_files_properties(src/metalvideo.mm src/macvideoplane.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+	target_link_libraries(chiaki "-framework AVFoundation" "-framework IOKit"
+		"-framework Metal" "-framework QuartzCore" "-framework CoreVideo" "-framework AppKit")
 endif()
 
 # set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fanalyzer")

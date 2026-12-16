@@ -55,6 +55,25 @@ static void stalledGui()
     CHECK(queue.push(makeFrame(4), 0, 400)); // teardown with an outstanding wake
 }
 
+static void overlayHandoff()
+{
+    PresentationQueue queue;
+    CHECK(queue.push(makeFrame(1), 0, 100));
+    auto surface = makeFrame(2);
+    surface.frame->format = AV_PIX_FMT_VIDEOTOOLBOX;
+    surface.frame->hw_frames_ctx = av_buffer_allocz(sizeof(AVHWFramesContext));
+    CHECK(surface.frame->hw_frames_ctx);
+    auto *ctx = reinterpret_cast<AVHWFramesContext *>(surface.frame->hw_frames_ctx->data);
+    ctx->sw_format = AV_PIX_FMT_NV12;
+    CHECK(!queue.push(surface, 0, 200));
+    CHECK(!queue.push(makeFrame(3), 0, 300));
+    for (int i = 1; i <= 3; ++i) {
+        auto ready = queue.takeDue(i * 100, true, i == 1 ? Wake::Posted : Wake::Timer);
+        CHECK(ready.item.frame && ready.item.frame->pts == i && !ready.item.lost);
+        CHECK(ready.item.frame->format == (i == 2 ? AV_PIX_FMT_VIDEOTOOLBOX : AV_PIX_FMT_NV12));
+    }
+}
+
 static void timerDelivery()
 {
     PresentationQueue queue;
@@ -112,6 +131,8 @@ static void concurrentDelivery()
 int main()
 {
     stalledGui();
+    CHECK(alive == 0);
+    overlayHandoff();
     CHECK(alive == 0);
     timerDelivery();
     CHECK(alive == 0);

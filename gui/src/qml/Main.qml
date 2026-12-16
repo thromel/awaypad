@@ -14,6 +14,18 @@ Item {
     Material.theme: Material.Dark
     Material.accent: "#00a7ff"
 
+    // A native video layer sits above this scene. Return to compositing as
+    // soon as a dialog opens and stay there until all transitions finish.
+    Binding {
+        target: Chiaki.window
+        property: "videoPlaneClear"
+        value: !stack.busy && stack.currentStream?.clearForVideoPlane === true
+               && displaySettingsRect.opacity === 0 && placeboSettingsRect.opacity === 0
+               && colorMappingSettingsRect.opacity === 0
+               && !infoDialog.visible && !confirmDialog.visible && !remindDialog.visible
+               && !errorHideTimer.running && errorBanner.opacity === 0
+    }
+
     function controllerButton(name) {
         let type = "deck";
         for (let i = 0; i < Chiaki.controllers.length; ++i) {
@@ -256,6 +268,7 @@ Item {
 
     StackView {
         id: stack
+        readonly property StreamView currentStream: currentItem as StreamView
         anchors.fill: parent
         hoverEnabled: false
         initialItem: mainViewComponent
@@ -416,6 +429,7 @@ Item {
         }
     }
     Rectangle {
+        id: errorBanner
         anchors {
             bottom: parent.bottom
             horizontalCenter: parent.horizontalCenter

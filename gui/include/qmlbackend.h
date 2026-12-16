@@ -178,6 +178,10 @@ public:
 
     void goToSleep();
 
+#ifdef Q_OS_MACOS
+    bool acceptsMetalSurface() const { return accept_metal_surface.loadAcquire() != 0; }
+    void setAcceptMetalSurface(bool enabled) { accept_metal_surface.storeRelease(enabled); }
+#endif
     bool zeroCopy() const  { return !disable_zero_copy.loadRelaxed(); };
     void disableZeroCopy() { disable_zero_copy.storeRelaxed(1); };
     void enableZeroCopy()  { disable_zero_copy.storeRelaxed(0); };
@@ -320,6 +324,9 @@ private:
     bool controller_mapping_default_mapping = false;
     bool controller_mapping_altered = false;
     QFutureWatcher<PsnDiscovery> *psn_hosts_watcher = nullptr;
+#ifdef Q_OS_MACOS
+    QAtomicInteger<int> accept_metal_surface = 0;
+#endif
     QAtomicInteger<int> disable_zero_copy = 0;
     QMutex hw_transfer_state_mutex;
     QSet<int> logged_hw_transfer_formats;

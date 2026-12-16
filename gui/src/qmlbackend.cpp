@@ -1185,7 +1185,14 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
             pending_recovered_frame.storeRelaxed(1);
 
         const qint64 prepare_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
-        if (!prepareFrameForPresentation(frame, use_opengl_renderer))
+        // Keep the original VideoToolbox surface only for a bounded handoff.
+        // The GUI rechecks eligibility in case a menu opened in transit.
+        bool native_surface = false;
+#ifdef Q_OS_MACOS
+        native_surface = frame_delivery && zeroCopy() && acceptsMetalSurface() &&
+                         MacVideoPlane::supports(frame.frame);
+#endif
+        if (!native_surface && !prepareFrameForPresentation(frame, use_opengl_renderer))
         {
             av_frame_free(&frame.frame);
             return;

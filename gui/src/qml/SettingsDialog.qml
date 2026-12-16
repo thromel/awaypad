@@ -769,7 +769,7 @@ DialogView {
                             KeyNavigation.priority: KeyNavigation.BeforeItem
                             KeyNavigation.up: hwDecoderCombo
                             KeyNavigation.right: zeroCopyCheck
-                            KeyNavigation.down: windowTypeCombo
+                            KeyNavigation.down: metalCheck.visible ? metalCheck : windowTypeCombo
                             onActivated: (index) => Chiaki.settings.decoder = index ? model[index] : ""
                         }
 
@@ -782,7 +782,7 @@ DialogView {
                             KeyNavigation.priority: KeyNavigation.BeforeItem
                             KeyNavigation.up: zeroCopyCheck
                             KeyNavigation.left: hwDecoderCombo
-                            KeyNavigation.down: windowTypeCombo
+                            KeyNavigation.down: metalCheck.visible ? metalCheck : windowTypeCombo
                             checked: Chiaki.settings.useZeroCopy
                             onToggled: Chiaki.settings.useZeroCopy = checked
                         }
@@ -791,6 +791,26 @@ DialogView {
                     Label {
                         Layout.alignment: Qt.AlignRight
                         text: qsTr("(Auto)")
+                    }
+
+                    Label {
+                        Layout.alignment: Qt.AlignRight
+                        visible: metalCheck.visible
+                        text: qsTr("Native Metal video")
+                    }
+                    C.CheckBox {
+                        id: metalCheck
+                        visible: Qt.platform.os === "osx" && Chiaki.window.runtimeRendererBackend === 0
+                        checked: Chiaki.window.nativeMetalEnabled
+                        KeyNavigation.priority: KeyNavigation.BeforeItem
+                        KeyNavigation.up: hwDecoderCombo
+                        KeyNavigation.down: windowTypeCombo
+                        onClicked: Chiaki.window.nativeMetalEnabled = checked
+                        text: qsTr("Use for compatible PS5 streams this launch")
+                    }
+                    Label {
+                        visible: metalCheck.visible
+                        text: qsTr("SDR · 60 fps")
                     }
 
                     Label {
