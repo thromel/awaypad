@@ -85,7 +85,7 @@ void coverageAndExport()
     CHECK(failedSnapshot.summary.failed == 1);
     CHECK(failedSnapshot.csv().find("1,1,0,500,1000,1200,1600,2200,,,,,,,1,failed,,") != std::string::npos);
     const auto csv = snap.csv();
-    CHECK(csv.find("\n1,1,0,500,1000,1200,1600,2200,2300,2500,3000,3500,4300,10000,1,presented,,\n") != std::string::npos);
+    CHECK(csv.find("\n1,1,0,500,1000,1200,1600,2200,2300,2500,3000,3500,4300,10000,1,presented,,,,,,,0,0\n") != std::string::npos);
     CHECK(csv.find("61949") == std::string::npos && csv.find("857137") == std::string::npos);
     CHECK(csv.find(",discarded,") != std::string::npos && csv.find(",skipped,") != std::string::npos);
     CHECK(csv.find(",presented,16667,") != std::string::npos);
@@ -115,12 +115,44 @@ void gapAttribution()
     missing.show(collector);
     CHECK(collector.snapshot().summary.lastGap == "unknown");
     Sample(start + 190000, 6).show(collector);
-    Sample(start + 210000, 7).issue(collector).presented(0);
+    Sample skipped(start + 210000, 7);
+    skipped.timing.receiveWait = 63000;
+    skipped.issue(collector).presented(0);
     Sample(start + 260000, 8).show(collector);
     CHECK(collector.snapshot().summary.lastGap == "unknown");
+    CHECK(collector.snapshot().summary.gapsWithReceiveWait == 1);
+    CHECK(collector.snapshot().summary.lastGapReceiveWaitUs == 63000);
     Sample(start + 290000, 9, 5).show(collector); // Multiple substantial delays.
     CHECK(collector.snapshot().summary.lastGap == "unknown");
     CHECK(collector.snapshot().summary.gaps == 4);
+    CHECK(collector.snapshot().summary.gapsWithReceiveWait == 1);
+    CHECK(collector.snapshot().summary.lastGapReceiveWaitUs == 0);
+}
+
+void receiveTiming()
+{
+    for (int path = 0; path < 4; ++path) {
+        FrameDiagnostics trace;
+        Sample a(start, 1), b(start + 16667, 2, 0), c(start + 16667, 3, 0);
+        a.timing.received = start - 100;
+        b.timing.received = path == 2 ? start + 16000 : b.timing.packet - 100;
+        b.timing.mediaGap = path == 0 ? 65000 : path == 3 ? 0 : 8000;
+        b.timing.videoGap = 71000;
+        b.timing.receiveWait = 64000;
+        c.timing.lost = 2;
+        c.timing.superseded = 3;
+        a.show(trace);
+        b.show(trace);
+        c.show(trace);
+        const auto snap = trace.snapshot();
+        const auto &s = snap.summary;
+        const char *names[] = {"media receive", "video receive", "packet reordering", "unknown"};
+        CHECK(s.lastGap == names[path] && s.gaps == 1);
+        CHECK(s.lost == 2 && s.superseded == 3 && s.repeated == 1);
+        CHECK(s.presented == 2 && s.intervalSamples == 1 && s.skipPercent > 33);
+        CHECK(snap.csv().find("\n1,1,100,") != std::string::npos);
+        CHECK(snap.csv(start - 200).find("\n1,1,200,") != std::string::npos);
+    }
 }
 
 void percentilesAndClockValidation()
@@ -205,6 +237,7 @@ int main()
 {
     coverageAndExport();
     gapAttribution();
+    receiveTiming();
     percentilesAndClockValidation();
     lifetimeAndCapacity();
     concurrentCallbacks();

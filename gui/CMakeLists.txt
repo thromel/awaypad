@@ -55,6 +55,7 @@ set(SOURCE_FILES
 	src/qmlbackend.cpp
 	include/qmlcontroller.h
 	src/qmlcontroller.cpp
+	include/framestudy.h
 	include/framediagnostics.h
 	src/framediagnostics.cpp
 	include/laptopinput.h

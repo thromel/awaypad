@@ -25,21 +25,28 @@ public:
         bool repaired = false;
         uint16_t sourceIndex = 0;
         bool hasIndex = false;
+        uint64_t received = 0, videoGap = 0, mediaGap = 0, receiveWait = 0;
+        uint32_t lost = 0, superseded = 0;
 
         template<typename T> static Timing from(const T &t)
         {
             return {t.first_packet_us, t.assembly_start_us, t.assembled_us,
                     t.decode_start_us, t.decode_submit_us, t.decoded_us,
-                    t.fec_recovered, t.frame_index, t.first_packet_us != 0};
+                    t.fec_recovered, t.frame_index, t.first_packet_us != 0,
+                    t.first_receive_us, t.max_video_gap_us, t.max_media_gap_us, t.max_receive_wait_us,
+                    t.frames_lost, t.decoder_discarded};
         }
     };
 
     struct Summary {
         size_t frames = 0, submitted = 0, presented = 0, skipped = 0;
         size_t discarded = 0, dropped = 0, failed = 0, fallback = 0, interrupted = 0;
+        uint64_t lost = 0, superseded = 0, repaired = 0, repeated = 0;
         size_t gaps = 0, intervalSamples = 0, localSamples = 0, packetSamples = 0, gpuSamples = 0;
         double intervalP95Ms = 0, localP95Ms = 0, packetP95Ms = 0, gpuP95Ms = 0;
         double presentedFps = 0, skipPercent = 0;
+        size_t gapsWithReceiveWait = 0;
+        uint64_t lastGapReceiveWaitUs = 0;
         std::string lastGap = "none";
     };
 
@@ -76,7 +83,7 @@ private:
 public:
     struct Snapshot {
         Summary summary;
-        std::string csv() const;
+        std::string csv(uint64_t sessionOrigin = 0) const;
 
     private:
         friend class FrameDiagnostics;

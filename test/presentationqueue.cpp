@@ -188,6 +188,15 @@ static void concurrentDelivery()
 
 int main()
 {
+    {
+        PresentationQueue queue;
+        CHECK(queue.push(makeFrame(7), 0, 150));
+        CHECK(!queue.setPredictionWhenIdle(false));
+        auto result = queue.takeDue(150, true, Wake::Posted);
+        CHECK(result.item.frame && result.item.frame->pts == 7 && result.item.due == 150);
+        CHECK(queue.setPredictionWhenIdle(false));
+        CHECK(queue.setPredictionWhenIdle(true));
+    }
     stalledGui();
     CHECK(alive == 0);
     overlayHandoff();

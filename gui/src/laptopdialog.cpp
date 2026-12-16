@@ -200,8 +200,12 @@ QString summaryText(const FrameDiagnostics::Summary &s)
     const auto metric = [](double ms, size_t samples) {
         return samples ? QObject::tr("%1 ms").arg(ms, 0, 'f', 1) : QStringLiteral("—");
     };
-    const auto gap = s.gaps ? QObject::tr("Last observed at %1").arg(QString::fromStdString(s.lastGap))
-                            : QString();
+    QString gap;
+    if (s.gaps) {
+        gap = QObject::tr("%1 with a receive wait over 50 ms\nLast gap   %2   ·   Receive wait   %3")
+                .arg(s.gapsWithReceiveWait).arg(QString::fromStdString(s.lastGap))
+                .arg(metric(s.lastGapReceiveWaitUs / 1000.0, s.lastGapReceiveWaitUs != 0));
+    }
     const auto fps = s.intervalSamples ? QObject::tr("%1 fps").arg(s.presentedFps, 0, 'f', 1) : QStringLiteral("—");
     return QObject::tr("%1   ·   %2 shown on Metal   ·   %3 fallback\n"
                        "%4 discarded by queue   ·   %5 dropped by Metal   ·   %6 skipped\n"
@@ -210,11 +214,13 @@ QString summaryText(const FrameDiagnostics::Summary &s)
                        "Display interval   %9\n"
                        "First video packet to display   %10\n"
                        "Queue entry to display   %11\n"
-                       "Submission to GPU completion   %12")
+                       "Submission to GPU completion   %12\n\n"
+                       "%13 lost before decode   ·   %14 repaired   ·   %15 superseded in decoder   ·   %16 repeated timestamps")
         .arg(fps).arg(s.presented).arg(s.fallback).arg(s.discarded).arg(s.dropped)
         .arg(s.skipped).arg(s.gaps).arg(gap)
         .arg(metric(s.intervalP95Ms, s.intervalSamples)).arg(metric(s.packetP95Ms, s.packetSamples))
-        .arg(metric(s.localP95Ms, s.localSamples)).arg(metric(s.gpuP95Ms, s.gpuSamples));
+        .arg(metric(s.localP95Ms, s.localSamples)).arg(metric(s.gpuP95Ms, s.gpuSamples))
+        .arg(s.lost).arg(s.repaired).arg(s.superseded).arg(s.repeated);
 }
 
 QWidget *diagnosticPanel(Settings *settings, QDialog *dialog, const std::shared_ptr<FrameDiagnostics> &trace)

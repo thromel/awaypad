@@ -332,7 +332,10 @@ private:
         timingValue->setText(stats.intervalSamples
                 ? tr("%1 · %2 ms").arg(stats.presentedFps, 0, 'f', 1).arg(stats.intervalP95Ms, 0, 'f', 1)
                 : tr("Measuring…"));
-        gapValue->setText(tr("%1 · %2").arg(stats.gaps).arg(QString::fromStdString(stats.lastGap)));
+        QString detail = QString::fromStdString(stats.lastGap);
+        if (stats.lastGapReceiveWaitUs > 50000)
+            detail = tr("%1 ms receive").arg(stats.lastGapReceiveWaitUs / 1000.0, 0, 'f', 0);
+        gapValue->setText(tr("%1 · %2").arg(stats.gaps).arg(detail));
     }
 #endif
     QLabel *bitrateValue = nullptr;

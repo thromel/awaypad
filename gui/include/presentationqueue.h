@@ -52,6 +52,22 @@ public:
         size_t queued = 0;
     };
 
+    // The optional comparison changes policy only between frames. Never
+    // change a queued frame's deadline or discard one for a measurement.
+    bool setPredictionWhenIdle(bool enabled)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (count)
+            return false;
+        if (enabled != predictGaps) {
+            predictGaps = enabled;
+            timing = {};
+            if (diagnostics)
+                diagnostics->segment();
+        }
+        return true;
+    }
+
     // Takes ownership. Only the first producer since the last posted wake
     // needs to schedule a GUI event. A timer wake cannot consume that event.
     bool push(ChiakiFfmpegFrame frame, int32_t lost, int64_t arrival, FrameDiagnostics::Timing stages = {})
@@ -121,7 +137,7 @@ public:
     }
 
 private:
-    const bool predictGaps;
+    bool predictGaps;
     const std::shared_ptr<FrameDiagnostics> diagnostics;
     std::mutex mutex;
     std::array<Item, capacity> items;

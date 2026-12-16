@@ -12,6 +12,7 @@
 #include "chiaki/remote/holepunch.h"
 #ifdef Q_OS_MACOS
 #include "macWakeSleep.h"
+#include "framestudy.h"
 #include "videotoolboxframe.h"
 #elif defined(Q_OS_WINDOWS)
 #include "windowsWakeSleep.h"
@@ -66,9 +67,28 @@ class PsnFrameDelivery final : public QObject
     using FrameTimer = QTimer;
 #endif
 public:
-    PsnFrameDelivery(QmlMainWindow *window, bool predictGaps, std::shared_ptr<FrameDiagnostics> diagnostics)
-        : window(window), queue(predictGaps, std::move(diagnostics))
+    PsnFrameDelivery(QmlMainWindow *window, StreamSession *stream, bool predictGaps, std::shared_ptr<FrameDiagnostics> diagnostics)
+        : window(window), queue(predictGaps, diagnostics)
     {
+#ifdef Q_OS_MACOS
+        const QString root = qEnvironmentVariable("CHIAKI_FRAME_STUDY_DIR");
+        if (diagnostics && QDir::isAbsolutePath(root) && QDir(root).exists()) {
+            const bool compare = predictGaps && qEnvironmentVariableIntValue("CHIAKI_COMPARE_PACING") == 1;
+            study = std::make_unique<FrameStudy>(root, diagnostics, chiaki_time_now_monotonic_us(), compare);
+            if (study->ready()) {
+                auto *sample = new QTimer(this);
+                connect(sample, &QTimer::timeout, this, [this, sample, session = QPointer<StreamSession>(stream), predictGaps] {
+                    if (!session || !study->ready()) {
+                        sample->stop();
+                        return;
+                    }
+                    study->tick(chiaki_time_now_monotonic_us(), this->window->isExposed() && this->window->metalVideoVisible(),
+                                session->GetMeasuredBitrate(), session->GetAveragePacketLoss(), queue, predictGaps);
+                });
+                sample->start(1000);
+            }
+        }
+#endif
         timer.setSingleShot(true);
         timer.setTimerType(Qt::PreciseTimer);
         connect(&timer, &FrameTimer::timeout, this, [this] { release(PresentationQueue::Wake::Timer); });
@@ -113,6 +133,9 @@ private:
     QmlMainWindow *window;
     const bool verify = qEnvironmentVariableIntValue("CHIAKI_VERIFY_PACING") == 1;
     PresentationQueue queue;
+#ifdef Q_OS_MACOS
+    std::unique_ptr<FrameStudy> study;
+#endif
     FrameTimer timer;
     qint64 armedDeadline = 0;
 };
@@ -1201,7 +1224,7 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
                 && !qEnvironmentVariableIsSet("CHIAKI_DISABLE_GAP_PREDICTION");
         if (session->IsFrameDiagnosticsEnabled())
             frame_diagnostics = std::make_shared<FrameDiagnostics>();
-        frame_delivery = new PsnFrameDelivery(window, predict, frame_diagnostics);
+        frame_delivery = new PsnFrameDelivery(window, session, predict, frame_diagnostics);
     }
 #endif
     connect(session, &StreamSession::FfmpegFrameAvailable, frame_thread->parent(), [this, use_opengl_renderer]() {

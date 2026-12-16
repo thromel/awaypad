@@ -102,6 +102,12 @@ if(CHIAKI_ENABLE_GUI)
 	add_test(NAME presentationqueue COMMAND chiaki-presentationqueue)
 
 	if(APPLE)
+		add_executable(chiaki-framestudy framestudy.cpp)
+		target_link_libraries(chiaki-framestudy PRIVATE chiaki-frame-test chiaki-lib Qt6::Concurrent FFMPEG::avcodec FFMPEG::avutil)
+		add_test(NAME framestudy COMMAND chiaki-framestudy)
+	endif()
+
+	if(APPLE)
 		add_executable(chiaki-videotoolboxframe videotoolboxframe.cpp)
 		target_include_directories(chiaki-videotoolboxframe PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../gui/include")
 		target_link_libraries(chiaki-videotoolboxframe PRIVATE FFMPEG::avutil)

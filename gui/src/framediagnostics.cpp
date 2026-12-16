@@ -138,6 +138,21 @@ const char *FrameDiagnostics::classify(const Entry &a, const Entry &b)
         }
         previous = delta;
     }
+    // Pre-reorder timing is optional. A gap between first packets alone
+    // cannot tell whether audio stopped too or the reorder queue waited.
+    if (candidate == names[0] && a.timing.received && b.timing.received) {
+        const auto &t = b.timing;
+        if (a.timing.received > a.timing.packet || t.received > t.packet || t.received < a.timing.received)
+            return "unknown";
+        const auto delta = t.received - a.timing.received;
+        if (delta <= normalUs)
+            return "packet reordering";
+        if (delta > gapUs && t.mediaGap > gapUs)
+            return "media receive";
+        if (delta > gapUs && t.videoGap > gapUs && t.mediaGap && t.mediaGap <= normalUs)
+            return "video receive";
+        return "unknown";
+    }
     return candidate ? candidate : "unknown";
 }
 
@@ -174,6 +189,9 @@ FrameDiagnostics::Snapshot FrameDiagnostics::snapshot() const
     const Entry *previous = nullptr;
     uint64_t span = 0;
     for (auto &row : snap.rows) {
+        s.lost += row.timing.lost;
+        s.superseded += row.timing.superseded;
+        s.repaired += row.timing.repaired;
         if (row.submit) ++s.submitted;
         if (row.gpu) gpu.push_back(row.gpu - row.submit);
         switch (row.status) {
@@ -186,10 +204,16 @@ FrameDiagnostics::Snapshot FrameDiagnostics::snapshot() const
         case Event::Presented: break;
         default: previous = nullptr; continue;
         }
+        if (previous && row.generation == previous->generation && row.display == previous->display) {
+            ++s.repeated;
+            previous = &row;
+            continue;
+        }
         ++s.presented;
         local.push_back(row.display - row.arrival);
-        if (row.timing.packet && row.timing.packet <= row.arrival)
-            packets.push_back(row.display - row.timing.packet);
+        const auto first = row.timing.received ? row.timing.received : row.timing.packet;
+        if (first && first <= row.arrival)
+            packets.push_back(row.display - first);
         if (previous && row.generation == previous->generation && row.display >= previous->display) {
             row.interval = row.display - previous->display;
             row.hasInterval = true;
@@ -199,6 +223,13 @@ FrameDiagnostics::Snapshot FrameDiagnostics::snapshot() const
                 ++s.gaps;
                 row.gap = row.id == previous->id + 1 ? classify(*previous, row) : "unknown";
                 s.lastGap = row.gap;
+                // A wait can end mid-frame or on a skipped submission.
+                // Report that evidence independently of the stage label.
+                s.lastGapReceiveWaitUs = 0;
+                for (auto *sample = previous + 1; sample <= &row; ++sample)
+                    s.lastGapReceiveWaitUs = std::max(s.lastGapReceiveWaitUs, sample->timing.receiveWait);
+                if (s.lastGapReceiveWaitUs > gapUs)
+                    ++s.gapsWithReceiveWait;
             }
         }
         previous = &row;
@@ -212,19 +243,21 @@ FrameDiagnostics::Snapshot FrameDiagnostics::snapshot() const
     s.packetP95Ms = percentile95(packets);
     s.gpuP95Ms = percentile95(gpu);
     if (span) s.presentedFps = 1e6 * intervals.size() / span;
-    if (s.skipped + s.presented)
-        s.skipPercent = 100.0 * s.skipped / (s.skipped + s.presented);
+    const auto misses = s.skipped + s.repeated;
+    if (misses + s.presented)
+        s.skipPercent = 100.0 * misses / (misses + s.presented);
     return snap;
 }
 
-std::string FrameDiagnostics::Snapshot::csv() const
+std::string FrameDiagnostics::Snapshot::csv(uint64_t sessionOrigin) const
 {
     // Export only fixed labels, local ordinals and times relative to the
     // oldest retained milestone. Never serialize a console frame index.
     std::ostringstream out;
     out.imbue(std::locale::classic());
     out << "frame,segment,packet_us,assembly_start_us,assembled_us,decode_start_us,decode_submit_us,"
-           "decoded_us,arrival_us,planned_us,release_us,submit_us,gpu_end_us,present_us,fec_recovered,status,interval_us,gap_stage\n";
+           "decoded_us,arrival_us,planned_us,release_us,submit_us,gpu_end_us,present_us,fec_recovered,status,interval_us,gap_stage,"
+           "received_us,max_video_gap_us,max_media_gap_us,max_receive_wait_us,frames_lost,decoder_discarded\n";
     if (rows.empty())
         return out.str();
     uint64_t origin = UINT64_MAX;
@@ -233,17 +266,25 @@ std::string FrameDiagnostics::Snapshot::csv() const
             r.timing.decodeStart, r.timing.decodeSubmit, r.timing.decoded, r.arrival,
             r.planned, r.release, r.submit, r.gpu, r.display};
     };
-    for (const Entry &row : rows)
+    for (const Entry &row : rows) {
+        if (row.timing.received)
+            origin = std::min(origin, row.timing.received);
         for (uint64_t stamp : times(row))
             if (stamp && stamp < origin)
                 origin = stamp;
+    }
+    // A multi-window study keeps the same relative clock and ordinal
+    // across overlapping snapshots. The ordinary export starts at zero.
+    if (sessionOrigin)
+        origin = sessionOrigin;
     const char *labels[] = {"pending", "submitted", "completed", "presented", "skipped", "discarded",
                             "dropped", "failed", "fallback", "interrupted"};
     for (const Entry &row : rows) {
-        out << row.id - rows.front().id + 1 << ',' << row.generation - rows.front().generation + 1;
+        out << (sessionOrigin ? row.id : row.id - rows.front().id + 1) << ','
+            << (sessionOrigin ? row.generation : row.generation - rows.front().generation + 1);
         for (uint64_t stamp : times(row)) {
             out << ',';
-            if (stamp)
+            if (stamp && stamp >= origin)
                 out << stamp - origin;
         }
         out << ',';
@@ -252,7 +293,16 @@ std::string FrameDiagnostics::Snapshot::csv() const
         out << ',' << labels[static_cast<size_t>(row.status)] << ',';
         if (row.hasInterval)
             out << row.interval;
-        out << ',' << row.gap << '\n';
+        out << ',' << row.gap << ',';
+        const auto &t = row.timing;
+        if (t.received && t.received >= origin)
+            out << t.received - origin;
+        for (const uint64_t duration : {t.videoGap, t.mediaGap, t.receiveWait}) {
+            out << ',';
+            if (duration)
+                out << duration;
+        }
+        out << ',' << t.lost << ',' << t.superseded << '\n';
     }
     return out.str();
 }
