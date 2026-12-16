@@ -6,7 +6,7 @@ Play your PS5 on an Apple Silicon Mac over PlayStation Network (PSN). AwayPad se
 
 <div class="awaypad-download">
   <a href="https://github.com/thromel/awaypad/releases/download/awaypad-1.10.1-preview.1/AwayPad-1.10.1-preview.1-macOS-arm64.dmg">Download AwayPad for Mac</a>
-  <span>1.10.1 Preview 1 · Apple Silicon · macOS 27.2+ · 218 MB</span>
+  <span>1.10.1 Preview 1 · Apple Silicon · macOS 27.2+ · 218 MiB</span>
 </div>
 
 This preview is signed ad hoc and hasn’t been notarized by Apple. macOS may block it. [Read the release notes](https://github.com/thromel/awaypad/releases/tag/awaypad-1.10.1-preview.1).

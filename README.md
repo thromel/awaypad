@@ -8,7 +8,7 @@
   <a href="https://github.com/thromel/awaypad/releases/download/awaypad-1.10.1-preview.1/AwayPad-1.10.1-preview.1-macOS-arm64.dmg"><img src="docs/images/download-awaypad.svg" alt="Download AwayPad for Mac" width="280" height="48"></a>
 </p>
 <p align="center">
-  <a href="https://github.com/thromel/awaypad/releases/tag/awaypad-1.10.1-preview.1">1.10.1 Preview 1</a> · Apple Silicon · macOS 27.2+ · 218 MB<br>
+  <a href="https://github.com/thromel/awaypad/releases/tag/awaypad-1.10.1-preview.1">1.10.1 Preview 1</a> · Apple Silicon · macOS 27.2+ · 218 MiB<br>
   This preview is signed ad hoc. Apple hasn’t notarized it, so macOS may block it.
 </p>
 <p align="center">
