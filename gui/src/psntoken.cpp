@@ -36,6 +36,11 @@ void PSNToken::handleAccessTokenResponse(const QString& url, const QJsonDocument
     QString refresh_token = object.value("refresh_token").toString();
     QDateTime currentTime = QDateTime::currentDateTime();
     auto secondsLeft = object.value("expires_in").toInt();
+    if (access_token.isEmpty() || refresh_token.isEmpty() || secondsLeft <= 0) {
+        emit PSNTokenError(tr("PSN returned incomplete token information."));
+        emit Finished();
+        return;
+    }
     QDateTime expiry = currentTime.addSecs(secondsLeft);
     QString access_token_expiry = expiry.toString(settings->GetTimeFormat());
     settings->SetPsnAuthToken(std::move(access_token));

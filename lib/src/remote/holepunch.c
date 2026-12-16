@@ -869,6 +869,12 @@ static void *upnp_discover_thread_func(void *arg)
 
 CHIAKI_EXPORT ChiakiErrorCode chiaki_holepunch_upnp_discover(Session *session)
 {
+#ifdef CHIAKI_DISABLE_UPNP
+    // Use the existing STUN path without asking the router for port mappings.
+    session->gw_status = GATEWAY_STATUS_NOT_FOUND;
+    CHIAKI_LOGI(session->log, "Disabled UPnP, using STUN");
+    return CHIAKI_ERR_SUCCESS;
+#endif
     session->gw.data = calloc(1, sizeof(struct IGDdatas));
     if(!session->gw.data)
     {

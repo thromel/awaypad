@@ -283,7 +283,7 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	log_level_mask = settings->GetLogLevelMask();
 	log_sanitize = settings->GetLogSanitize();
 	audio_volume = settings->GetAudioVolume();
-	log_file = CreateLogFilename();
+	log_file = qEnvironmentVariableIsSet("CHIAKI_NO_FILE_LOG") ? QString() : CreateLogFilename();
 	// local connection
 	if(duid.isEmpty() && isLocalAddress(host))
 		video_profile = chiaki_target_is_ps5(target) ? settings->GetVideoProfileLocalPS5(): settings->GetVideoProfileLocalPS4();
@@ -2098,6 +2098,16 @@ void StreamSession::DrainAudioOutRingBuffer()
 			CHIAKI_LOGE(log.GetChiakiLog(), "Failed to queue audio frame: %s", SDL_GetError());
 			SDL_ClearQueuedAudio(audio_out);
 			break;
+		}
+		// Opt-in diagnostics report only counts, never sample contents.
+		static const bool verify_audio = qEnvironmentVariableIntValue("CHIAKI_VERIFY_AUDIO") == 1;
+		if(verify_audio)
+		{
+			static thread_local unsigned queued = 0, nonzero = 0;
+			if(std::any_of(audio_chunk.cbegin(), audio_chunk.cend(), [](char sample) { return sample != 0; }))
+				++nonzero;
+			if(++queued % 100 == 0)
+				CHIAKI_LOGI(log.GetChiakiLog(), "SESSION-VERIFY audio queued %u nonzero %u", queued, nonzero);
 		}
 	}
 }

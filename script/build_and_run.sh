@@ -1,0 +1,77 @@
+#!/bin/bash
+# Reproduce the local Apple Silicon build. Never replace an installed app.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root="$PWD"
+case "${1:-}" in
+    --build-only|--verify|"") ;;
+    *) echo "Usage: $0 [--build-only | --verify]" >&2; exit 2 ;;
+esac
+if [[ "${1:-}" != "--build-only" ]] && pgrep -x chiaki >/dev/null; then
+    # Stop only the previous development instance. Leave active installations alone.
+    if [[ -f build/packaged-path ]]; then
+        previous="$(cat build/packaged-path)/Contents/MacOS/chiaki"
+        if [[ "$previous" == "$root"/build/package.*/chiaki-ng.app/Contents/MacOS/chiaki ]]; then
+            for pid in $(pgrep -x chiaki); do
+                if [[ "$(ps -p "$pid" -o comm=)" == "$previous" ]]; then
+                    kill -TERM "$pid"
+                fi
+            done
+        fi
+    fi
+    if pgrep -x chiaki >/dev/null; then
+        echo "Chiaki is running. Close it or use --build-only." >&2
+        exit 1
+    fi
+fi
+W="$root/build/local"
+mkdir -p "$W"
+if [[ ! -x "$W/py/bin/python" ]]; then
+    python3 -m venv "$W/py"
+fi
+if ! "$W/py/bin/python" -c 'import google.protobuf, setuptools; assert google.protobuf.__version__.startswith("5.")' 2>/dev/null; then
+    "$W/py/bin/python" -m pip install 'protobuf==5.29.6' 'setuptools==84.2.1'
+fi
+prefix="$(brew --prefix)"
+ssl="$prefix/opt/openssl@3"
+export PATH="$W/py/bin:$prefix/opt/protobuf@29/bin:$prefix/opt/qt@6/bin:$PATH"
+export PKG_CONFIG_PATH="$ssl/lib/pkgconfig:$prefix/opt/protobuf@29/lib/pkgconfig"
+export CPATH="$ssl/include:$prefix/opt/ffmpeg/include"
+cmake -S . -B build -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_OSX_ARCHITECTURES=arm64 \
+    -DCHIAKI_ENABLE_CLI=OFF \
+    -DCHIAKI_ENABLE_STEAMDECK_NATIVE=OFF \
+    -DCHIAKI_ENABLE_TESTS=ON \
+    -DCHIAKI_ENABLE_RUDP=ON \
+    -DOPENSSL_ROOT_DIR="$ssl" \
+    -DOPENSSL_INCLUDE_DIR="$ssl/include" \
+    -DOPENSSL_CRYPTO_LIBRARY="$ssl/lib/libcrypto.dylib" \
+    -DOPENSSL_SSL_LIBRARY="$ssl/lib/libssl.dylib" \
+    -DCMAKE_PREFIX_PATH="$ssl;$prefix/opt/qt@6;$prefix/opt/protobuf@29" \
+    -DCMAKE_C_FLAGS="-I$ssl/include -DCHIAKI_DISABLE_UPNP" \
+    -DCMAKE_CXX_FLAGS="-I$ssl/include" \
+    -DCURL_CA_BUNDLE=/etc/ssl/cert.pem \
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+    -DPython3_EXECUTABLE="$W/py/bin/python" \
+    -DPYTHON_EXECUTABLE="$W/py/bin/python" >"$W/configure.log" 2>&1 || { tail -50 "$W/configure.log"; exit 1; }
+tail -12 "$W/configure.log"
+cmake --build build --parallel 10 --config Release >"$W/build.log" 2>&1 || { grep -E 'error:|FAILED:|Undefined symbols|CMake Error|fatal:|Error:' "$W/build.log" | head -35; tail -10 "$W/build.log"; exit 1; }
+tail -5 "$W/build.log"
+ctest --test-dir build --output-on-failure
+./script/package_macos.sh
+[[ "${1:-}" != "--build-only" ]] || exit 0
+app="$(cat build/packaged-path)"
+/usr/bin/open -n --env CHIAKI_NO_FILE_LOG=1 "$app"
+if [[ "${1:-}" == "--verify" ]]; then
+    for _ in {1..25}; do
+        for pid in $(pgrep -x chiaki || true); do
+            if [[ "$(ps -p "$pid" -o comm=)" == "$app/Contents/MacOS/chiaki" ]]; then
+                echo "Development build is running."
+                exit 0
+            fi
+        done
+        sleep 0.2
+    done
+    exit 1
+fi
