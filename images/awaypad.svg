@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>AwayPad</title>
+  <defs>
+    <linearGradient id="body" x1="0.21" y1="0" x2="0.78" y2="1">
+      <stop stop-color="#283862"/><stop offset=".48" stop-color="#101935"/><stop offset="1" stop-color="#080d25"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0.26" y1="0" x2="0.7" y2="1">
+      <stop stop-color="#546797"/><stop offset=".45" stop-color="#24345a"/><stop offset="1" stop-color="#141e3d"/>
+    </linearGradient>
+    <linearGradient id="pad" x1="0" y1="0.5" x2=".96" y2=".72">
+      <stop stop-color="#76ffcd"/><stop offset=".48" stop-color="#48e7dc"/><stop offset="1" stop-color="#55adff"/>
+    </linearGradient>
+    <linearGradient id="top" x1=".32" y1=".11" x2=".60" y2=".9">
+      <stop stop-color="#f0fff9"/><stop offset="1" stop-color="#95eee8"/>
+    </linearGradient>
+  </defs>
+  <path fill="#050a1c" d="M512 103C687 103 776 103 848 175S920 336 920 511 920 775 848 847 687 919 512 919 248 919 176 847 104 686 104 511 104 247 176 175 337 103 512 103Z"/>
+  <path fill="url(#body)" stroke="url(#edge)" stroke-width="6" d="M512 101C686 101 774 101 845 172S916 331 916 505 916 767 845 838 686 909 512 909 250 909 179 838 108 679 108 505 108 243 179 172 338 101 512 101Z"/>
+  <path fill="#080f29" d="M459 312Q512 251 565 312L735 513C764 549 794 645 793 699 792 750 742 782 699 744L600 652H424L325 744C282 782 232 750 231 699 230 645 260 549 289 513Z"/>
+  <path fill="url(#top)" d="M292 481 457 284C486 248 538 248 567 284L732 481 620 475 512 348 404 475Z"/>
+  <path fill="url(#pad)" d="M292 481C317 451 352 442 393 448Q512 461 631 448C672 442 707 451 732 481 765 521 794 619 793 673 792 724 742 756 699 718L600 638H424L325 718C282 756 232 724 231 673 230 619 259 521 292 481Z"/>
+  <path fill="#0b213c" d="M466 490Q466 471 483 481L574 533Q589 542 574 551L483 603Q466 613 466 594Z"/>
+  <path fill="#0c2540" d="M341 497Q341 490 348 490H371Q378 490 378 497V522H403Q410 522 410 529V552Q410 559 403 559H378V584Q378 591 371 591H348Q341 591 341 584V559H316Q309 559 309 552V529Q309 522 316 522H341Z"/>
+  <g fill="#0d2444"><circle cx="637" cy="568" r="24"/><circle cx="691" cy="515" r="24"/></g>
+</svg>
