@@ -89,3 +89,7 @@ ctest --test-dir build/standalone --output-on-failure
 The last test uses FFmpeg only to generate synthetic H.264 and HEVC samples. Run it from an unlocked, visible desktop. For hardware decode checks without verifying presentation, pass `--decode-only`. The audio tests use simulated packet bursts and an offline AVAudioEngine mixer. They do not require a console, speaker or microphone.
 
 A normal launch uses the saved account and can wake the console. The development flag `--verify-session` also uses real PSN auto-connect, prints aggregate counters and stops after 40 seconds of video, leaving the console awake. Use it only for an intended live test.
+
+For a live session that stays connected, launch the development build with `--monitor-session`. This selects PSN for auto-connect and starts with the microphone muted. It overrides the timed verification flag. While streaming, the app prints aggregate frame and audio counters once a second to standard output. The normal disconnect controls remain available.
+
+Compare successive samples using the elapsed `ms` field. `presented` counts successful display callbacks and `skipCount` includes frames that macOS does not present when the window is covered. `gaps` counts display intervals over 50 ms. `lost` and `repaired` are receiver counters. The audio totals `missingMsMilli` and `skippedMsMilli` are in thousandths of a millisecond. `mbpsMilli` is measured video throughput in thousandths of a megabit per second. Console silence can produce zero nonzero samples even while audio buffers are full.

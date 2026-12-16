@@ -38,7 +38,7 @@ final class VideoSurface: NSView {
     var waiting = false
     static func main() {
         let args = CommandLine.arguments
-        if args.contains("--help") { print("AwayPad Native [--native-preview | --self-test | --profile-check]"); return }
+        if args.contains("--help") { print("AwayPad Native [--native-preview | --self-test | --profile-check | --monitor-session]"); return }
         guard APRemote.initializeCore() else { exit(1) }
         if args.contains("--self-test") { Tests.run(); return }
         if args.contains("--profile-check") { Tests.profile(); return }
@@ -81,7 +81,7 @@ final class VideoSurface: NSView {
             if self?.waiting == true { NSApp.reply(toApplicationShouldTerminate:true) }
         }
         engine?.boot()
-        if engine?.verify == true {
+        if engine?.telemetry == true {
             print("AP started")
             fflush(stdout)
         }
@@ -119,7 +119,10 @@ final class VideoSurface: NSView {
     var task: Task<Void,Never>?, timeout: Task<Void,Never>?, auth: Task<Void,Never>?
     var tick: Timer?
     var quit: (() -> Void)?
-    var verify = CommandLine.arguments.contains("--verify-session")
+    // Monitoring is a normal, user-ended session, even if both flags were supplied.
+    let monitor = CommandLine.arguments.contains("--monitor-session")
+    var verify = CommandLine.arguments.contains("--verify-session") && !CommandLine.arguments.contains("--monitor-session")
+    var telemetry: Bool { verify || monitor }
     var sampleStart: Double?, lastSample = -1
     var history: [[NSNumber]] = []
     var report: [String:Double] = [:]
@@ -210,7 +213,7 @@ final class VideoSurface: NSView {
     func autoConnect() {
         guard pendingAuto, task == nil, remote == nil, page.isEmpty else { return }
         let mac = profile.values.bytes("settings.auto_connect_mac")
-        guard mac.count == 6, let row = hosts.first(where: { $0.bytes("server_mac") == mac && !$0.flag("manual") && (!verify || $0["duid"] != nil) }) else { return }
+        guard mac.count == 6, let row = hosts.first(where: { $0.bytes("server_mac") == mac && !$0.flag("manual") && (!telemetry || $0["duid"] != nil) }) else { return }
         pendingAuto = false
         connect(row)
     }
@@ -223,12 +226,12 @@ final class VideoSurface: NSView {
                 guard !Task.isCancelled else { return }
                 psnTotal = data.int("count")
                 psn = data["devices"] as? [Row] ?? []
-                if verify { print("AP discovery enabled=\(psn.count)"); fflush(stdout) }
+                if telemetry { print("AP discovery enabled=\(psn.count)"); fflush(stdout) }
                 needsLogin = false
                 status = psn.isEmpty ? (data.int("count") > 0 ? "Remote Play is disabled." : "PSN returned no PS5 consoles.") : ""
             } catch {
                 guard !Task.isCancelled else { return }
-                if verify { print("AP discovery failed"); fflush(stdout) }
+                if telemetry { print("AP discovery failed"); fflush(stdout) }
                 if case PSN.Failure.signIn = error { needsLogin = true }
                 status = needsLogin ? "PSN sign-in required." : "PSN refresh failed. Check your connection and retry."
                 pendingAuto = false

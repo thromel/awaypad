@@ -51,7 +51,9 @@ extension Engine {
         publish()
         activity = ProcessInfo.processInfo.beginActivity(options:[.userInitiated,.idleDisplaySleepDisabled],reason:"Remote Play")
         deadline(90)
-        if verify {
+        if telemetry {
+            sampleStart = nil
+            lastSample = -1
             print("AP connecting psn=\(internet) target=\(c.int("bitrate"))")
             fflush(stdout)
             c["diagnostics"] = true
@@ -88,7 +90,7 @@ extension Engine {
             }
             stopping = false
             publish()
-            if verify {
+            if telemetry {
                 print("AP ended idle=\(route == "library") intervalP95=\(report["interval"] ?? 0) displayP95=\(report["display"] ?? 0)")
                 fflush(stdout)
             }
@@ -113,7 +115,7 @@ extension Engine {
         if event.flag("audioError") { surface.window?.title = "AwayPad · Audio output unavailable" }
         if event.flag("connected") {
             connected = true
-            if verify { print("AP connected"); fflush(stdout) }
+            if telemetry { print("AP connected"); fflush(stdout) }
             if active.flag("rename") {
                 let proof = PSN.fingerprint(active.bytes("duid"),active.bytes("server_mac"))
                 profile.save(["settings.verified_psn_pair":proof])
@@ -134,19 +136,29 @@ extension Engine {
             route = "stream"
             status = ""
             publish()
-            if !verify && shell.model.preferences.flag("startMicUnmuted") { toggleMic() }
+            if !telemetry && shell.model.preferences.flag("startMicUnmuted") { toggleMic() }
             input.begin()
         }
-        if verify {
-            if sampleStart == nil && metrics.int("presented") > 0 { sampleStart = CACurrentMediaTime() }
-            let elapsed = Int(CACurrentMediaTime() - (sampleStart ?? CACurrentMediaTime()))
-            if elapsed != lastSample && elapsed % 5 == 0 {
+        if telemetry && metrics.int("presented") > 0 {
+            let now = CACurrentMediaTime()
+            if sampleStart == nil { sampleStart = now }
+            let seconds = now - (sampleStart ?? now)
+            let elapsed = Int(seconds)
+            if elapsed != lastSample && (monitor || elapsed % 5 == 0) {
                 lastSample = elapsed
-                let safe = ["height","hevc","frames","presented","errors","gaps","lost","repaired","audioFrames","audible","skipCount","missing","trimmed","overflow","underruns","reserve"]
-                print("AP t=\(elapsed) " + safe.map { "\($0)=\(metrics.int($0))" }.joined(separator:" "))
+                let safe = ["height","hevc","frames","presented","errors","gaps","lost","repaired","audioFrames","audible","skipCount","missing","trimmed","overflow","underruns","reserve","queued"]
+                var line = "AP t=\(elapsed) " + safe.map { "\($0)=\(metrics.int($0))" }.joined(separator:" ")
+                if monitor {
+                    line += " ms=\(Int(seconds*1000))"
+                    for key in ["missingMs","skippedMs","mbps"] {
+                        let n = (metrics[key] as? NSNumber)?.doubleValue ?? 0
+                        line += " \(key)Milli=\(Int((n*1000).rounded()))"
+                    }
+                }
+                print(line)
                 fflush(stdout)
             }
-            if elapsed >= 40 { stop(sleep:false); return }
+            if verify && elapsed >= 40 { stop(sleep:false); return }
         }
         metrics["volume"] = session.volume
         metrics["renderer"] = "Metal"
