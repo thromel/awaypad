@@ -1,11 +1,28 @@
 
 #include <chiaki/ffmpegdecoder.h>
 #include <chiaki/time.h>
+#include "videotiming.h"
 #include <libavcodec/avcodec.h>
 #include <libavutil/pixdesc.h>
 #include <limits.h>
 #include <stdlib.h>
 #include <math.h>
+
+// PTS is unique within a decoder even when the wire index wraps. Use exact
+// matches so dropped, reordered or late output cannot borrow another frame's
+// timing. A bounded history avoids per-packet allocations in diagnostic mode.
+#define DECODER_TIMING_CAPACITY 32
+
+typedef struct decoder_timings_t
+{
+	ChiakiTimedVideoSink sink;
+	unsigned int next;
+	struct
+	{
+		int64_t pts;
+		ChiakiVideoTiming timing;
+	} history[DECODER_TIMING_CAPACITY];
+} DecoderTimings;
 
 // Both sides of the codec run under decoder->mutex. Keep the input packet
 // and a spare receive frame on the codec context, never on a shared thread.
@@ -13,6 +30,7 @@ typedef struct decoder_scratch_t
 {
 	AVPacket *packet;
 	AVFrame *frame;
+	DecoderTimings *timings;
 } DecoderScratch;
 
 static void free_codec_context(AVCodecContext **context)
@@ -24,6 +42,7 @@ static void free_codec_context(AVCodecContext **context)
 	{
 		av_packet_free(&scratch->packet);
 		av_frame_free(&scratch->frame);
+		free(scratch->timings);
 		free(scratch);
 		(*context)->opaque = NULL;
 	}
@@ -164,7 +183,8 @@ CHIAKI_EXPORT void chiaki_ffmpeg_decoder_fini(ChiakiFfmpegDecoder *decoder)
 	chiaki_mutex_fini(&decoder->mutex);
 }
 
-CHIAKI_EXPORT bool chiaki_ffmpeg_decoder_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user)
+static bool decoder_submit_sample(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered,
+		void *user, const ChiakiVideoTiming *timing)
 {
 	ChiakiFfmpegDecoder *decoder = user;
 	if(buf_size > INT_MAX || (!buf && buf_size))
@@ -232,6 +252,7 @@ CHIAKI_EXPORT bool chiaki_ffmpeg_decoder_video_sample_cb(uint8_t *buf, size_t bu
 	packet->time_base = decoder->synthetic_time_base;
 #endif
 	decoder->synthetic_packet_pts += synthetic_duration_pts;
+	uint64_t decode_start_us = timing ? chiaki_time_now_monotonic_us() : 0;
 	int r;
 send_packet:
 	r = avcodec_send_packet(decoder->codec_context, packet);
@@ -258,6 +279,16 @@ send_packet:
 			goto hell;
 		}
 	}
+	if(timing)
+	{
+		DecoderTimings *timings = scratch->timings;
+		unsigned int slot = timings->next;
+		timings->history[slot].pts = packet->pts;
+		timings->history[slot].timing = *timing;
+		timings->history[slot].timing.decode_start_us = decode_start_us;
+		timings->history[slot].timing.decode_submit_us = chiaki_time_now_monotonic_us();
+		timings->next = (slot + 1) % DECODER_TIMING_CAPACITY;
+	}
 	av_packet_unref(packet);
 	chiaki_mutex_unlock(&decoder->mutex);
 	decoder->frame_available_cb(decoder, decoder->frame_available_cb_user);
@@ -268,12 +299,42 @@ hell:
 	return false;
 }
 
+CHIAKI_EXPORT bool chiaki_ffmpeg_decoder_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user)
+{
+	return decoder_submit_sample(buf, buf_size, frames_lost, frame_recovered, user, NULL);
+}
+
+CHIAKI_EXPORT bool chiaki_ffmpeg_decoder_attach_timed(ChiakiFfmpegDecoder *decoder, ChiakiSession *session)
+{
+	DecoderScratch *scratch = decoder->codec_context->opaque;
+	if(scratch->timings)
+		return false;
+	DecoderTimings *timings = calloc(1, sizeof(*timings));
+	if(!timings)
+		return false;
+	timings->sink.sample_cb = decoder_submit_sample;
+	timings->sink.user = decoder;
+	scratch->timings = timings;
+	chiaki_session_set_video_sample_cb(session, chiaki_timed_video_sample_cb, &timings->sink);
+	return true;
+}
+
 CHIAKI_EXPORT ChiakiFfmpegFrame chiaki_ffmpeg_decoder_pull_frame(ChiakiFfmpegDecoder *decoder, int32_t *frames_lost)
 {
+	return chiaki_ffmpeg_decoder_pull_frame_timed(decoder, frames_lost, NULL);
+}
+
+CHIAKI_EXPORT ChiakiFfmpegFrame chiaki_ffmpeg_decoder_pull_frame_timed(ChiakiFfmpegDecoder *decoder,
+		int32_t *frames_lost, ChiakiVideoTiming *timing)
+{
+	if(timing)
+		*timing = (ChiakiVideoTiming){0};
 	chiaki_mutex_lock(&decoder->mutex);
 	double synthetic_duration = decoder->synthetic_frame_duration_us / 1000000.0;
 	DecoderScratch *scratch = decoder->codec_context->opaque;
 	AVFrame *frame = NULL;
+	DecoderTimings *timings = timing ? scratch->timings : NULL;
+	uint64_t decoded_us = 0;
 	// Receive unrefs its destination even on EAGAIN. Rotate two shells so
 	// only the latest frame escapes and an empty poll allocates nothing.
 	while(true)
@@ -285,6 +346,8 @@ CHIAKI_EXPORT ChiakiFfmpegFrame chiaki_ffmpeg_decoder_pull_frame(ChiakiFfmpegDec
 				CHIAKI_LOGE(decoder->log, "Decoding with FFMPEG failed");
 			break;
 		}
+		if(timings)
+			decoded_us = chiaki_time_now_monotonic_us();
 		if(!frame)
 		{
 			frame = av_frame_alloc();
@@ -301,6 +364,21 @@ CHIAKI_EXPORT ChiakiFfmpegFrame chiaki_ffmpeg_decoder_pull_frame(ChiakiFfmpegDec
 		AVFrame *previous = frame;
 		frame = scratch->frame;
 		scratch->frame = previous;
+	}
+	if(frame && timings)
+	{
+		// Search newest first. The common low-latency case is a single check.
+		unsigned int slot = timings->next;
+		for(unsigned int i = 0; i < DECODER_TIMING_CAPACITY; i++)
+		{
+			slot = (slot + DECODER_TIMING_CAPACITY - 1) % DECODER_TIMING_CAPACITY;
+			if(timings->history[slot].pts == frame->pts && timings->history[slot].timing.decode_submit_us)
+			{
+				*timing = timings->history[slot].timing;
+				timing->decoded_us = decoded_us;
+				break;
+			}
+		}
 	}
 	// A queued notification can outlive the frame it announced. Only
 	// consume the accumulated metadata when there is a frame to return.

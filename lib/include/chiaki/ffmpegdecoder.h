@@ -4,6 +4,7 @@
 #include <chiaki/config.h>
 #include <chiaki/log.h>
 #include <chiaki/thread.h>
+#include <chiaki/video.h>
 
 #include <stdint.h>
 
@@ -13,6 +14,8 @@ extern "C" {
 
 #include <libavcodec/avcodec.h>
 #include <libavutil/rational.h>
+
+struct chiaki_session_t;
 
 typedef struct chiaki_ffmpeg_decoder_t ChiakiFfmpegDecoder;
 
@@ -58,6 +61,20 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_ffmpeg_decoder_init(ChiakiFfmpegDecoder *de
 CHIAKI_EXPORT void chiaki_ffmpeg_decoder_fini(ChiakiFfmpegDecoder *decoder);
 CHIAKI_EXPORT bool chiaki_ffmpeg_decoder_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user);
 CHIAKI_EXPORT ChiakiFfmpegFrame chiaki_ffmpeg_decoder_pull_frame(ChiakiFfmpegDecoder *decoder, int32_t *frames_lost);
+/**
+ * Install the video sample callback with local frame diagnostics enabled.
+ * Call once after initializing both objects, before starting the session.
+ * The decoder must outlive the session. On failure the callback is unchanged.
+ */
+CHIAKI_EXPORT bool chiaki_ffmpeg_decoder_attach_timed(ChiakiFfmpegDecoder *decoder, struct chiaki_session_t *session);
+
+/**
+ * Like pull_frame, optionally returning timing for the exact output frame.
+ * Writes zero timestamps if disabled, unmatched, or no frame was available.
+ */
+CHIAKI_EXPORT ChiakiFfmpegFrame chiaki_ffmpeg_decoder_pull_frame_timed(ChiakiFfmpegDecoder *decoder,
+		int32_t *frames_lost, ChiakiVideoTiming *timing);
+
 CHIAKI_EXPORT enum AVPixelFormat chiaki_ffmpeg_decoder_get_pixel_format(ChiakiFfmpegDecoder *decoder);
 
 /**

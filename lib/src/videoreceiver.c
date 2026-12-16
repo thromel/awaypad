@@ -2,7 +2,7 @@
 
 #include <chiaki/videoreceiver.h>
 #include <chiaki/time.h>
-#include "../include/chiaki/session.h"
+#include "videotiming.h"
 
 #include <string.h>
 
@@ -11,6 +11,20 @@
 #define VIDEO_IDR_RETRY_INTERVAL_MS 1000
 
 static ChiakiErrorCode chiaki_video_receiver_flush_frame(ChiakiVideoReceiver *video_receiver);
+
+// Untagged samples (in particular codec headers) must never inherit timing
+// from the previous frame, which can still be awaiting its final packet.
+bool chiaki_timed_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user)
+{
+	ChiakiTimedVideoSink *sink = user;
+	return sink->sample_cb(buf, buf_size, frames_lost, frame_recovered, sink->user, NULL);
+}
+
+static ChiakiTimedVideoSink *timed_sink(ChiakiVideoReceiver *video_receiver)
+{
+	ChiakiSession *session = video_receiver->session;
+	return session->video_sample_cb == chiaki_timed_video_sample_cb ? session->video_sample_cb_user : NULL;
+}
 
 static void add_ref_frame(ChiakiVideoReceiver *video_receiver, int32_t frame)
 {
@@ -154,6 +168,13 @@ CHIAKI_EXPORT void chiaki_video_receiver_av_packet(ChiakiVideoReceiver *video_re
 		return;
 	}
 
+	// Take the timestamp before switching profiles or flushing the previous
+	// frame. Leave the previous frame's timestamp in place until it is flushed.
+	bool new_frame = video_receiver->frame_index_cur < 0 ||
+		chiaki_seq_num_16_gt(frame_index, (ChiakiSeqNum16)video_receiver->frame_index_cur);
+	ChiakiTimedVideoSink *sink = new_frame ? timed_sink(video_receiver) : NULL;
+	uint64_t first_packet_us = sink ? chiaki_time_now_monotonic_us() : 0;
+
 	// check adaptive stream index
 	if(video_receiver->profile_cur < 0 || video_receiver->profile_cur != packet->adaptive_stream_index)
 	{
@@ -175,8 +196,7 @@ CHIAKI_EXPORT void chiaki_video_receiver_av_packet(ChiakiVideoReceiver *video_re
 	}
 
 	// next frame?
-	if(video_receiver->frame_index_cur < 0 ||
-		chiaki_seq_num_16_gt(frame_index, (ChiakiSeqNum16)video_receiver->frame_index_cur))
+	if(new_frame)
 	{
 		if(video_receiver->packet_stats)
 			chiaki_frame_processor_report_packet_stats(&video_receiver->frame_processor, video_receiver->packet_stats);
@@ -198,6 +218,8 @@ CHIAKI_EXPORT void chiaki_video_receiver_av_packet(ChiakiVideoReceiver *video_re
 				CHIAKI_LOGW(video_receiver->log, "Error sending corrupt frame.");
 		}
 
+		if(sink)
+			sink->first_packet_us = first_packet_us;
 		video_receiver->frame_index_cur = frame_index;
 		err = chiaki_frame_processor_alloc_frame(&video_receiver->frame_processor, packet);
 		if(err != CHIAKI_ERR_SUCCESS)
@@ -223,7 +245,22 @@ static ChiakiErrorCode chiaki_video_receiver_flush_frame(ChiakiVideoReceiver *vi
 {
 	uint8_t *frame;
 	size_t frame_size;
+	ChiakiTimedVideoSink *sink = timed_sink(video_receiver);
+	ChiakiVideoTiming timing;
+	if(sink)
+	{
+		timing = (ChiakiVideoTiming){
+			.first_packet_us = sink->first_packet_us,
+			.frame_index = (uint16_t)video_receiver->frame_index_cur,
+			.assembly_start_us = chiaki_time_now_monotonic_us()
+		};
+	}
 	ChiakiFrameProcessorFlushResult flush_result = chiaki_frame_processor_flush(&video_receiver->frame_processor, &frame, &frame_size);
+	if(sink)
+	{
+		timing.assembled_us = chiaki_time_now_monotonic_us();
+		timing.fec_recovered = flush_result == CHIAKI_FRAME_PROCESSOR_FLUSH_RESULT_FEC_SUCCESS;
+	}
 
 	if(flush_result == CHIAKI_FRAME_PROCESSOR_FLUSH_RESULT_FAILED
 		|| flush_result == CHIAKI_FRAME_PROCESSOR_FLUSH_RESULT_FEC_FAILED)
@@ -327,7 +364,9 @@ static ChiakiErrorCode chiaki_video_receiver_flush_frame(ChiakiVideoReceiver *vi
 
 	if(succ && video_receiver->session->video_sample_cb)
 	{
-		bool cb_succ = video_receiver->session->video_sample_cb(frame, frame_size, video_receiver->frames_lost, recovered, video_receiver->session->video_sample_cb_user);
+		bool cb_succ = sink
+			? sink->sample_cb(frame, frame_size, video_receiver->frames_lost, recovered, sink->user, &timing)
+			: video_receiver->session->video_sample_cb(frame, frame_size, video_receiver->frames_lost, recovered, video_receiver->session->video_sample_cb_user);
 		chiaki_mutex_lock(&video_receiver->frames_lost_mutex);
 		video_receiver->frames_lost = 0;
 		chiaki_mutex_unlock(&video_receiver->frames_lost_mutex);
