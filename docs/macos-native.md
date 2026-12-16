@@ -4,7 +4,7 @@
 
 **Build from source to try these changes.** The build below creates a separate, locally signed app and keeps your existing installation in place.
 
-[Build the app](#build-the-app) · [Configure Metal](#configure-metal) · [Metal vs Vulkan](#metal-vs-vulkan) · [Live PS5 results](#playback-results)
+[Build the app](#build-the-app) · [Configure Metal](#configure-metal) · [Metal vs Vulkan](#metal-vs-vulkan) · [CPU, GPU and memory use](#playback-results)
 
 ## Build the app
 
@@ -81,34 +81,30 @@ This build skips UPnP port mapping. Connections that depend on UPnP may fail. Se
 
 ## Metal vs Vulkan
 
-On an M5 Pro, native Metal rendered 1080p frames **over 8.5× faster** than the previous Vulkan path in an offscreen benchmark. Median render time fell from **5.955 ms to 0.696 ms** per frame.
+On an M5 Pro, native Metal rendered 1080p frames **8.56× faster** than the previous Vulkan renderer in an offscreen benchmark. Median render time fell from **5.955 ms to 0.696 ms** per frame.
 
-| Output size | Vulkan via MoltenVK | Native Metal | Speedup |
+| Output size | Previous Vulkan renderer | Native Metal | Speedup |
 | --- | ---: | ---: | ---: |
 | 1920 × 1080 | 5.955 ms | 0.696 ms | 8.56× |
 | 3024 × 1964, scaled to fit | 7.216 ms | 1.051 ms | 6.86× |
 
-The previous renderer mapped the video frame and uploaded its planes through libplacebo. [Native Metal](https://github.com/thromel/chiaki-ng/blob/b806dbd5/gui/src/metalvideo.mm) samples the VideoToolbox pixel buffer directly. The two high-quality modes use different scaling filters, so image quality can differ.
+At 60 fps, a new frame is due every 16.67 ms. Metal freed up about **5.26 ms per frame** at 1080p. It reads video directly from the VideoToolbox pixel buffer. The previous renderer used libplacebo to map and upload the frame through Vulkan and MoltenVK.
 
-Each row compares median times for the same synthetic HEVC frames. After warm-up, the benchmark collected 480 paired measurements per output size, alternating which renderer ran first. Timing started at frame preparation and ended when the GPU finished. Speedup is the ratio of the two unrounded medians.
-
-**What changes in a game?** At 60 fps, a new frame is due every 16.67 ms. Metal freed up about 5.26 ms of that budget at 1080p. The benchmark excludes the network, decoding, desktop compositing and display scanout. It cannot predict the change in controller latency or the frame rate you’ll see over PSN.
+Both renderers processed the same synthetic HEVC frames using their respective high-quality filters. The filters differ, so the images can look slightly different. Each row covers 480 paired measurements after warm-up, alternating which renderer ran first. The timer ran from frame preparation through GPU completion.
 
 ## Playback results
 
-Two remote sessions on the same M5 Pro used 1080p60 HEVC with a 20 Mbps target. Both builds used Metal. The comparison counts only visible playback and excludes 200 ms at each end of each visible period.
+In a separate test, both renderers averaged **59.99 fps** playing the same 1080p60 HEVC clip at 20 Mbps. Native Metal used less CPU and GPU time and had a smaller process memory footprint.
 
-| Measurement | [Previous Metal build](https://github.com/thromel/chiaki-ng/commit/b806dbd5) | [Pacing build](https://github.com/thromel/chiaki-ng/commit/53ac7a2f) |
-| --- | ---: | ---: |
-| Visible time | 103.0 s | 61.2 s |
-| Presented frames per second | 56.60 | 58.44 |
-| Skipped presentations | 4.82% | 1.41% |
-| 95th percentile frame interval | 33.33 ms | 33.33 ms |
-| Longest frame interval | 121.82 ms | 108.34 ms |
+| Resource | Previous Vulkan renderer | Native Metal | Reduction |
+| --- | ---: | ---: | ---: |
+| CPU usage, share of one core | 9.20% | 3.87% | 58% |
+| GPU time per frame | 3.086 ms | 0.394 ms | 87% |
+| Process memory footprint | 244.5 MiB | 185.7 MiB | 24% |
 
-Metal reported fewer skipped presentations in the second session. A zero presentation timestamp counted as a skip. Network conditions and scenes varied between runs. **Neither session sustained 60 fps**, and these measurements cannot establish controller-to-screen latency.
+Each renderer ran four times for 900 frames per run on the M5 Pro. The table shows the averages. Both renderers were loaded and warmed up before each run, with one active during measurement. These figures cover the standalone video replay. The full app also handles the interface, network, audio and controller input.
 
-The pacer can briefly hold frames for up to 50 ms before a predicted interruption. This can soften a pause at the cost of some delay near the gap. If the gap never arrives, the pacer gradually releases the held frames. Network stalls can still interrupt playback.
+Over PSN, network stalls can still interrupt playback. Neither benchmark measures controller-to-screen latency.
 
 ## Compare or roll back
 
