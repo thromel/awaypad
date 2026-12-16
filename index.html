@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Build the unofficial Apple Silicon fork of chiaki-ng and test native Metal video, frame pacing and PSN console discovery on macOS.">
+        <meta name="description" content="Compare native Metal and Vulkan on an M5 Pro, see live PS5 playback results and build the unofficial Apple Silicon fork of chiaki-ng.">
       
       
       
@@ -52,7 +52,7 @@
   
   <meta property="og:type" content="website">
   <meta property="og:title" content="chiaki-ng for Apple Silicon">
-  <meta property="og:description" content="Build the unofficial Apple Silicon fork of chiaki-ng and test native Metal video, frame pacing and PSN console discovery on macOS.">
+  <meta property="og:description" content="Compare native Metal and Vulkan on an M5 Pro, see live PS5 playback results and build the unofficial Apple Silicon fork of chiaki-ng.">
   <meta property="og:url" content="https://tanzimhromel.com/chiaki-ng/">
   <meta property="og:image" content="https://tanzimhromel.com/chiaki-ng/images/chiaking-logo.png">
   <meta property="og:image:alt" content="chiaki-ng logo">
@@ -351,6 +351,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#metal-vs-vulkan" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Metal vs Vulkan
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#playback-results" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -400,7 +411,7 @@
 <h1 id="ps5-remote-play-on-apple-silicon">PS5 Remote Play on Apple Silicon<a class="headerlink" href="#ps5-remote-play-on-apple-silicon" title="Permanent link">&para;</a></h1>
 <p><a href="https://github.com/thromel/chiaki-ng">thromel’s unofficial fork</a> of <a href="https://github.com/chiaki-ng/chiaki-ng">chiaki-ng</a> adds native Metal video for compatible PS5 streams, adjusts frame pacing and helps you reconnect to a renamed console over PlayStation Network (PSN).</p>
 <p><strong>Build from source to try these changes.</strong> The build below creates a separate, locally signed app and keeps your existing installation in place.</p>
-<p><a href="#build-the-app">Build the app</a> · <a href="#configure-metal">Configure Metal</a> · <a href="#playback-results">See the playback results</a></p>
+<p><a href="#build-the-app">Build the app</a> · <a href="#configure-metal">Configure Metal</a> · <a href="#metal-vs-vulkan">Metal vs Vulkan</a> · <a href="#playback-results">Live PS5 results</a></p>
 <h2 id="build-the-app">Build the app<a class="headerlink" href="#build-the-app" title="Permanent link">&para;</a></h2>
 <p>Use a native ARM64 shell on an Apple Silicon Mac with Xcode Command Line Tools, Homebrew and Python 3.10 or newer. Clone the fork and install its dependencies, including Qt WebEngine for the packaged app.</p>
 <div class="highlight"><pre><span></span><code>git<span class="w"> </span>clone<span class="w"> </span>--recurse-submodules<span class="w"> </span>https://github.com/thromel/chiaki-ng.git
@@ -478,6 +489,35 @@ tar<span class="w"> </span>-xf<span class="w"> </span><span class="s2">"</span><
 <h2 id="reconnect-a-renamed-ps5">Reconnect a renamed PS5<a class="headerlink" href="#reconnect-a-renamed-ps5" title="Permanent link">&para;</a></h2>
 <p>If PSN returns one PS5 and you have one registered PS5 with a different name, the app can offer a one-time identity check. Confirm only if you recognize the console. Keep the existing registration in place.</p>
 <p>This build skips UPnP port mapping. Connections that depend on UPnP may fail. See the <a href="https://chiaki-ng.github.io/chiaki-ng/setup/remoteconnection/">upstream remote connection guide</a> for general setup.</p>
+<h2 id="metal-vs-vulkan">Metal vs Vulkan<a class="headerlink" href="#metal-vs-vulkan" title="Permanent link">&para;</a></h2>
+<p>On an M5 Pro, native Metal rendered 1080p frames <strong>over 8.5× faster</strong> than the previous Vulkan path in an offscreen benchmark. Median render time fell from <strong>5.955 ms to 0.696 ms</strong> per frame.</p>
+<table>
+<thead>
+<tr>
+<th>Output size</th>
+<th style="text-align: right;">Vulkan via MoltenVK</th>
+<th style="text-align: right;">Native Metal</th>
+<th style="text-align: right;">Speedup</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1920 × 1080</td>
+<td style="text-align: right;">5.955 ms</td>
+<td style="text-align: right;">0.696 ms</td>
+<td style="text-align: right;">8.56×</td>
+</tr>
+<tr>
+<td>3024 × 1964, scaled to fit</td>
+<td style="text-align: right;">7.216 ms</td>
+<td style="text-align: right;">1.051 ms</td>
+<td style="text-align: right;">6.86×</td>
+</tr>
+</tbody>
+</table>
+<p>The previous renderer mapped the video frame and uploaded its planes through libplacebo. <a href="https://github.com/thromel/chiaki-ng/blob/b806dbd5/gui/src/metalvideo.mm">Native Metal</a> samples the VideoToolbox pixel buffer directly. The two high-quality modes use different scaling filters, so image quality can differ.</p>
+<p>Each row compares median times for the same synthetic HEVC frames. After warm-up, the benchmark collected 480 paired measurements per output size, alternating which renderer ran first. Timing started at frame preparation and ended when the GPU finished. Speedup is the ratio of the two unrounded medians.</p>
+<p><strong>What changes in a game?</strong> At 60 fps, a new frame is due every 16.67 ms. Metal freed up about 5.26 ms of that budget at 1080p. The benchmark excludes the network, decoding, desktop compositing and display scanout. It cannot predict the change in controller latency or the frame rate you’ll see over PSN.</p>
 <h2 id="playback-results">Playback results<a class="headerlink" href="#playback-results" title="Permanent link">&para;</a></h2>
 <p>Two remote sessions on the same M5 Pro used 1080p60 HEVC with a 20 Mbps target. Both builds used Metal. The comparison counts only visible playback and excludes 200 ms at each end of each visible period.</p>
 <table>
