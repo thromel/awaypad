@@ -5410,6 +5410,13 @@ void QmlMainWindow::update()
 {
     Q_ASSERT(QThread::currentThread() == QGuiApplication::instance()->thread());
 
+#ifdef Q_OS_MACOS
+    // A hidden window has no swapchain. Retrying a pending frame here
+    // reschedules render forever. Expose/resize will redraw the latest frame.
+    if (!isExposed() || width() <= 0 || height() <= 0)
+        return;
+#endif
+
     {
         QMutexLocker locker(&render_schedule_mutex);
         if (render_scheduled) {

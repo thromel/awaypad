@@ -6,6 +6,7 @@
 #include "psnaccountid.h"
 #include "psntoken.h"
 #include "psnhostmatch.h"
+#include "periodicgap.h"
 #include "systemdinhibit.h"
 #include "chiaki/remote/holepunch.h"
 #ifdef Q_OS_MACOS
@@ -33,6 +34,8 @@
 #include <QDesktopServices>
 #include <QtConcurrent>
 #include <QTimer>
+#include <deque>
+#include <memory>
 
 extern "C" {
 #include <chiaki/time.h>
@@ -47,6 +50,90 @@ static bool detailedVerboseTelemetryEnabled()
 }
 
 #define CHIAKI_NOISY_DEBUG() if (!detailedVerboseTelemetryEnabled()) {} else qCDebug(chiakiGui)
+
+// A per-session GUI context owns both queued callbacks and the timer. The
+// decoder thread only posts frames, so it can keep draining the codec during
+// a burst. Releasing the context also frees frames never handed to the window.
+class PsnFrameDelivery final : public QObject
+{
+public:
+    explicit PsnFrameDelivery(QmlMainWindow *window) : window(window)
+    {
+        timer.setSingleShot(true);
+        timer.setTimerType(Qt::PreciseTimer);
+        connect(&timer, &QTimer::timeout, this, &PsnFrameDelivery::release);
+    }
+
+    void post(ChiakiFfmpegFrame frame, int32_t lost, qint64 arrival)
+    {
+        auto item = std::make_shared<Item>(frame, lost, arrival);
+        QMetaObject::invokeMethod(this, [this, item]() {
+            const AVFrame *f = item->frame.frame;
+            if (!window->isExposed() || f->width != width || f->height != height || f->format != format) {
+                timer.stop();
+                pending.clear();
+                timing = {};
+                width = f->width;
+                height = f->height;
+                format = f->format;
+            }
+            item->due = timing.deadline(item->arrival);
+            pending.push_back(item);
+            release();
+        }, Qt::QueuedConnection);
+    }
+
+private:
+    struct Item
+    {
+        Item(ChiakiFfmpegFrame frame, int32_t lost, qint64 arrival)
+            : frame(frame), lost(lost), arrival(arrival) {}
+        ~Item() { av_frame_free(&frame.frame); }
+
+        ChiakiFfmpegFrame frame;
+        int32_t lost;
+        qint64 arrival;
+        qint64 due = 0;
+    };
+
+    void release()
+    {
+        const qint64 now = chiaki_time_now_monotonic_us();
+        // Direct mapping has a single pending slot. After a late GUI wakeup
+        // present the newest due frame instead of overwriting that slot.
+        while (pending.size() > 1 && (pending[1]->due <= now || pending.size() > 5)) {
+            pending[1]->lost += pending.front()->lost + 1;
+            pending[1]->frame.recovered |= pending.front()->frame.recovered;
+            pending.pop_front();
+        }
+
+        if (!pending.empty() && pending.front()->due <= now) {
+            auto item = pending.front();
+            pending.pop_front();
+            if (verify) {
+                qCInfo(chiakiGui).nospace() << "[pacer] frame " << item->arrival << " " << item->due
+                    << " " << now << " " << pending.size() << " " << window->isExposed();
+            }
+            ChiakiFfmpegFrame frame = item->frame;
+            item->frame.frame = nullptr;
+            window->presentFrame(frame, item->lost, item->due);
+        }
+
+        if (pending.empty()) {
+            timer.stop();
+        } else {
+            const qint64 remaining = pending.front()->due - static_cast<qint64>(chiaki_time_now_monotonic_us());
+            timer.start(static_cast<int>(std::max<qint64>(1, (remaining + 999) / 1000)));
+        }
+    }
+
+    QmlMainWindow *window;
+    const bool verify = qEnvironmentVariableIntValue("CHIAKI_VERIFY_PACING") == 1;
+    int width = 0, height = 0, format = -1;
+    PeriodicGap timing;
+    QTimer timer;
+    std::deque<std::shared_ptr<Item>> pending;
+};
 
 static void logDecoderDeliveryStats(qint64 now_us, int32_t frames_lost, bool recovered)
 {
@@ -526,7 +613,10 @@ void QmlBackend::teardownSession()
         QMetaObject::invokeMethod(frame_ctx, []() {}, Qt::BlockingQueuedConnection);
     }
 
-    // 3) Safe now: schedule the deferred delete and drop the member.
+    // 3) No new frames can be posted. Cancel pending GUI delivery before
+    //    releasing decoder surfaces and before a new session can begin.
+    delete frame_delivery;
+    frame_delivery = nullptr;
     session->deleteLater();
     session = nullptr;
 }
@@ -1096,6 +1186,12 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         return;
     }
 
+#ifdef Q_OS_MACOS
+    if (!connect_info.duid.isEmpty() && chiaki_target_is_ps5(connect_info.target)
+            && connect_info.video_profile.max_fps == 60 && settings->GetDirectFrameMapping()
+            && !qEnvironmentVariableIsSet("CHIAKI_DISABLE_GAP_PACING"))
+        frame_delivery = new PsnFrameDelivery(window);
+#endif
     connect(session, &StreamSession::FfmpegFrameAvailable, frame_thread->parent(), [this, use_opengl_renderer]() {
         ChiakiFfmpegDecoder *decoder = session->GetFfmpegDecoder();
         if (!decoder) {
@@ -1129,6 +1225,10 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         }
 
         const qint64 delivery_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
+        if (frame_delivery) {
+            frame_delivery->post(frame, frames_lost, delivery_us);
+            return;
+        }
         QmlMainWindow *target_window = window;
         QMetaObject::invokeMethod(target_window, [target_window, frame, frames_lost, delivery_us]() mutable {
             target_window->presentFrame(frame, frames_lost, delivery_us);
