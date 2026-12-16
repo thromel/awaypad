@@ -43,6 +43,7 @@ Q_DECLARE_LOGGING_CATEGORY(chiakiGui);
 class Settings;
 class StreamSession;
 class QmlBackend;
+class MacDashboard;
 class QOffscreenSurface;
 class QOpenGLContext;
 class QOpenGLFramebufferObject;
@@ -279,6 +280,7 @@ private:
                           bool synthetic_warmup = false);
     void refreshPendingFrameAge();
     void snapshotPendingFrame();
+    bool gameplayInputBlocked() const;
     bool handleShortcut(QKeyEvent *event);
     bool event(QEvent *event) override;
     QObject *focusObject() const override;
@@ -337,6 +339,11 @@ private:
     QAtomicInteger<int> overlay_interaction_active = 0;
     bool keep_video = false;
     RenderBackend render_backend = RenderBackend::Vulkan;
+#ifdef AWAYPAD_NATIVE_UI
+    class MacDashboard *dashboard = nullptr;
+    bool dashboard_input = false;
+    friend class MacDashboard;
+#endif
     int grab_input = 0;
     int dropped_frames = 0;
     bool is_window_adjustable = false;

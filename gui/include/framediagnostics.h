@@ -99,6 +99,8 @@ public:
     void segment();  // Keep prior measurements but never bridge visibility gaps.
     void reset();    // Forget all samples and invalidate outstanding tickets.
     uint64_t latestPresentationUs() const;
+    // Current segment, last two seconds. Zero means no fresh display interval.
+    double recentPresentedFps(uint64_t nowUs) const;
     Snapshot snapshot() const;
 
 private:

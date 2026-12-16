@@ -17,6 +17,9 @@ int main(int argc, char *argv[]) { return real_main(argc, argv); }
 #include <appbranding.h>
 #include <settings.h>
 #include <laptopdialog.h>
+#ifdef AWAYPAD_NATIVE_UI
+#include "macdashboard.h"
+#endif
 #include <host.h>
 #include <controllermanager.h>
 #include <discoverymanager.h>
@@ -204,7 +207,15 @@ int real_main(int argc, char *argv[])
 	QCommandLineOption laptop_option("laptop-settings", "Configure laptop controls and frame diagnostics without connecting.");
 	parser.addOption(preview_option);
 	parser.addOption(laptop_option);
+#ifdef AWAYPAD_NATIVE_UI
+	QCommandLineOption nativePreview("native-preview", "Explore the SwiftUI interface offline with sample data and no saved profile.");
+	parser.addOption(nativePreview);
+#endif
 	parser.process(app);
+#ifdef AWAYPAD_NATIVE_UI
+	if (parser.isSet(nativePreview))
+		return MacDashboard::preview(app);
+#endif
 	if(parser.isSet(preview_option))
 	{
 		LaptopDialog preview(nullptr);

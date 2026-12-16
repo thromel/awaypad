@@ -32,6 +32,11 @@ Item {
 
     // Check the triggers as well as the animated items. A fade starts with
     // zero opacity and can outlast the state that requested it.
+    readonly property bool nativeMenuAvailable: !!Chiaki.session && Chiaki.window.hasVideo
+        && !sessionLoading && !sessionError && !menuController.open && !menuController.closing
+        && !sessionStopDialogActive && !sessionPinDialogActive
+        && !separateSessionStopWindow.visible && !separateSessionPinWindow.visible
+
     readonly property bool clearForVideoPlane:
         view.StackView.status === StackView.Active && view.visible && view.opacity === 1
         && Chiaki.session?.connected === true && Chiaki.window.hasVideo

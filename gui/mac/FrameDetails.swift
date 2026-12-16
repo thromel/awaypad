@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct FrameDetails: View {
+    @ObservedObject var model: DashboardModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Label(model.sessionActive ? "Current session" : "Latest session", systemImage: "waveform.path.ecg")
+                    .font(.headline)
+                Spacer()
+                Button("Refresh", systemImage: "arrow.clockwise") { refresh() }
+                    .disabled(model.preview).keyboardShortcut("r")
+            }.padding()
+            Divider()
+            if (model.report["frames"] ?? 0) > 0 {
+                Form {
+                    Section("Playback") {
+                        metric("Frames sampled", "frames")
+                        metric("Displayed on Metal", "presented")
+                        metric("Distinct display rate", "fps", " fps")
+                        metric("Intervals over 50 ms", "gaps")
+                        metric("With a receive wait over 50 ms", "waits")
+                    }
+                    Section {
+                        metric("Display interval", "interval", " ms")
+                        metric("First video packet to display", "packet", " ms")
+                        metric("Queue entry to display", "display", " ms")
+                        metric("Submission to GPU completion", "gpu", " ms")
+                    } header: {
+                        Text("95th percentile")
+                    } footer: {
+                        Text("Times are measured on this Mac. Missing stages appear as a dash.")
+                    }
+                    Section("Frame outcomes") {
+                        metric("Lost before decoding", "lost")
+                        metric("Repaired", "repaired")
+                        metric("Superseded in decoder", "superseded")
+                        metric("Discarded by queue", "discarded")
+                        metric("Dropped by Metal", "dropped")
+                        metric("Skipped presentations", "skipCount")
+                        metric("Repeated timestamps", "repeated")
+                        metric("Composited fallback", "fallback")
+                        metric("Interrupted", "interrupted")
+                        metric("Failed", "failed")
+                    }
+                }.formStyle(.grouped)
+            } else {
+                ContentUnavailableView("No frame timings yet", systemImage: "chart.xyaxis.line",
+                    description: Text("Enable frame recording in Settings → Performance before connecting to a PS5 over PSN at 60 fps with direct mapping."))
+            }
+            Divider()
+            HStack {
+                Text(model.notice.isEmpty ? "CSV includes relative times and frame outcomes." : model.notice)
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button("Close") { model.send("closeDiagnostics") }.keyboardShortcut(.cancelAction)
+                Button("Export CSV…") { model.send("exportTimings") }
+                    .disabled(model.preview || (model.report["frames"] ?? 0) <= 0)
+                    .keyboardShortcut("s")
+            }.padding()
+        }
+        .frame(minWidth: 450, idealWidth: 535, minHeight: 380, idealHeight: 570)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .onAppear { refresh() }
+    }
+
+    private func refresh() {
+        if !model.preview { model.send("refreshTimings") }
+    }
+
+    private func metric(_ label: String, _ key: String, _ suffix: String = "") -> some View {
+        let value = model.report[key].map { $0.formatted(.number.precision(.fractionLength(0...2))) + suffix }
+        return LabeledContent(label, value: value ?? "—").monospacedDigit()
+    }
+}
+
+@MainActor
+func saveFrameTimings(csv: String, model: DashboardModel) {
+    guard !model.preview, csv.hasPrefix("frame,segment,packet_us,"),
+          csv.split(separator: "\n", maxSplits: 1).count == 2 else {
+        model.notice = "No frame timings to export."
+        return
+    }
+    guard let window = NSApp.keyWindow, window.attachedSheet == nil else {
+        model.notice = "Return to frame timings and try again."
+        return
+    }
+    let panel = NSSavePanel()
+    panel.allowedContentTypes = [.commaSeparatedText]
+    panel.canCreateDirectories = true
+    panel.nameFieldStringValue = "AwayPad-frames.csv"
+    panel.beginSheetModal(for: window) { response in
+        guard response == .OK, let url = panel.url, url.isFileURL else { return }
+        // NSSavePanel prompts before approving replacement of an existing file.
+        let replace = FileManager.default.fileExists(atPath: url.path)
+        Task { @MainActor in
+            let success = await Task.detached(priority: .utility) {
+                writeFrameTimings(csv, to: url, replacing: replace)
+            }.value
+            model.notice = success ? "Frame timings saved." : "Couldn’t save the CSV. Try a new name or folder."
+        }
+    }
+}
+
+// A private sibling file makes the final move atomic. A new destination must
+// remain unused between accepting the panel and committing the completed CSV.
+func writeFrameTimings(_ csv: String, to url: URL, replacing: Bool) -> Bool {
+    guard url.isFileURL, url.pathExtension.lowercased() == "csv", !csv.isEmpty else { return false }
+    let folder = url.deletingLastPathComponent()
+    var template = Array(folder.appendingPathComponent(".awaypad-frames.XXXXXX").path.utf8CString)
+    let fd = mkstemp(&template)
+    guard fd >= 0 else { return false }
+    let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    let temp = String(cString: template)
+    var moved = false
+    defer { if !moved { unlink(temp) } }
+    do {
+        try file.write(contentsOf: Data(csv.utf8))
+        try file.close()
+        if replacing {
+            var target = stat()
+            guard lstat(url.path, &target) == 0 && (target.st_mode & S_IFMT) == S_IFREG else { return false }
+        }
+        moved = renamex_np(temp, url.path, replacing ? 0 : UInt32(RENAME_EXCL)) == 0
+        return moved
+    } catch {
+        return false
+    }
+}

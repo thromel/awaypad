@@ -1,4 +1,7 @@
 #include "qmlmainwindow.h"
+#ifdef AWAYPAD_NATIVE_UI
+#include "macdashboard.h"
+#endif
 #include "appbranding.h"
 #include "qmlbackend.h"
 #include "qmlsvgprovider.h"
@@ -2611,6 +2614,10 @@ QmlMainWindow::QmlMainWindow(const StreamSessionConnectInfo &connect_info)
 QmlMainWindow::~QmlMainWindow()
 {
     Q_ASSERT(!placebo_swapchain);
+#ifdef AWAYPAD_NATIVE_UI
+    delete dashboard;
+    dashboard = nullptr;
+#endif
 #ifdef Q_OS_MACOS
     backend->setAcceptMetalSurface(false);
     suspendMetalVideo(false);
@@ -2888,6 +2895,16 @@ bool QmlMainWindow::presentMetalVideo(AVFrame *frame, FrameDiagnostics::Ticket t
 }
 #endif
 
+bool QmlMainWindow::gameplayInputBlocked() const
+{
+#ifdef AWAYPAD_NATIVE_UI
+    // The native HUD blocks the controller without covering the Metal plane.
+    return grab_input || dashboard_input;
+#else
+    return grab_input;
+#endif
+}
+
 void QmlMainWindow::grabInput()
 {
     setCursor(Qt::ArrowCursor);
@@ -2907,10 +2924,10 @@ void QmlMainWindow::releaseInput()
 #ifdef Q_OS_MACOS
     updateMetalEligibility();
 #endif
-    if (!grab_input && has_video && settings->GetHideCursor())
+    if (!gameplayInputBlocked() && has_video && settings->GetHideCursor())
         setCursor(Qt::BlankCursor);
     if (session)
-        session->BlockInput(grab_input);
+        session->BlockInput(gameplayInputBlocked());
 }
 
 void QmlMainWindow::requestOverlayUpdate()
@@ -3041,6 +3058,10 @@ void QmlMainWindow::show()
 
     QVariantMap props;
     props[QStringLiteral("parent")] = QVariant::fromValue(quick_window->contentItem());
+#ifdef AWAYPAD_NATIVE_UI
+    const bool useDashboard = !directStream() && !qEnvironmentVariableIsSet("AWAYPAD_CLASSIC_UI");
+    props[QStringLiteral("nativeDashboard")] = useDashboard;
+#endif
     quick_item = qobject_cast<QQuickItem*>(component.createWithInitialProperties(props));
     if (!quick_item) {
         qCCritical(chiakiGui) << "Failed to create root item\n" << component.errors();
@@ -3077,6 +3098,10 @@ void QmlMainWindow::show()
         });
         updateMetalEligibility();
     }
+#ifdef AWAYPAD_NATIVE_UI
+    if (useDashboard)
+        dashboard = new MacDashboard(this, backend, quick_item);
+#endif
 #endif
 }
 
@@ -5344,6 +5369,9 @@ renderer_backend_ready:
         stream_session_active.storeRelease(s ? 1 : 0);
         startup_video_visible_generation.fetchAndAddRelaxed(1);
         grab_input = 0;
+#ifdef AWAYPAD_NATIVE_UI
+        dashboard_input = false;
+#endif
         if (session)
             session->BlockInput(0);
         // Only drain at session end (teardown): prevents frame_mix use-after-free.
@@ -6035,7 +6063,7 @@ void QmlMainWindow::completeStartupVideoVisibility(quint64 generation)
 
     has_video = true;
     startup_first_real_frame_queued_pending_visibility.storeRelease(0);
-    if (!grab_input && settings->GetHideCursor())
+    if (!gameplayInputBlocked() && settings->GetHideCursor())
         setCursor(Qt::BlankCursor);
     emit hasVideoChanged();
     startup_video_visible_refresh_pending.storeRelease(1);
@@ -7871,6 +7899,10 @@ bool QmlMainWindow::handleShortcut(QKeyEvent *event)
             backend->openLaptopSettings(false);
         return true;
     case Qt::Key_O:
+#ifdef AWAYPAD_NATIVE_UI
+        if (dashboard && dashboard->toggleMenu())
+            return true;
+#endif
         emit menuRequested();
         return true;
     case Qt::Key_Q:
@@ -7895,6 +7927,17 @@ bool QmlMainWindow::nvidiaCard() const
 
 bool QmlMainWindow::event(QEvent *event)
 {
+#ifdef AWAYPAD_NATIVE_UI
+    // SwiftUI handles its own mouse and text events. Only filter events that
+    // reach the underlying game window, including keys synthesized by SDL.
+    if (dashboard && (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)) {
+        auto *key = static_cast<QKeyEvent *>(event);
+        if (dashboard->handleKey(key))
+            return key->isAccepted();
+    }
+    if (dashboard_input && !grab_input && event->isPointerEvent() && event->type() != QEvent::TouchCancel)
+        return true;
+#endif
     switch (event->type()) {
     case QEvent::WindowDeactivate:
     case QEvent::FocusOut:

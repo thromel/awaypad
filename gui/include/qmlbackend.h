@@ -196,6 +196,10 @@ public:
     void goToSleep();
 
 #ifdef Q_OS_MACOS
+#ifdef AWAYPAD_NATIVE_UI
+    Settings *macProfileSettings() const { return settings; }
+    void clearInactiveFrameDiagnostics() { if (!session) frame_diagnostics.reset(); }
+#endif
     bool acceptsMetalSurface() const { return accept_metal_surface.loadAcquire() != 0; }
     void setAcceptMetalSurface(bool enabled) { accept_metal_surface.storeRelease(enabled); }
 #endif

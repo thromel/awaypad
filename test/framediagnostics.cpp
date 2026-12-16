@@ -174,6 +174,50 @@ void percentilesAndClockValidation()
     CHECK(s.intervalSamples == 19 && s.intervalP95Ms == 18);
 }
 
+void recentPresentedFps()
+{
+    FrameDiagnostics trace;
+    CHECK(!trace.recentPresentedFps(start));
+    // The earlier 25 fps block must not dilute the last two seconds at 50 fps.
+    for (int i = 0; i < 50; ++i)
+        Sample(start + i * 40000, i).show(trace);
+    for (int i = 0; i <= 100; ++i)
+        Sample(start + 2000000 + i * 20000, i + 50).show(trace);
+    const uint64_t end = start + 4010000;
+    CHECK(trace.recentPresentedFps(end) == 50);
+    CHECK(!trace.recentPresentedFps(end - 1));
+    CHECK(!trace.recentPresentedFps(end + 500001));
+    Sample(end + 600000, 151).show(trace);
+    CHECK(!trace.recentPresentedFps(end + 610000));
+
+    trace.segment();
+    Sample a(end + 620000, 152), b(end + 660000, 154);
+    a.show(trace);
+    CHECK(!trace.recentPresentedFps(a.display));
+    a.show(trace); // Repeated display timestamp.
+    Sample(end + 640000, 153).issue(trace).presented(0);
+    trace.discarded({}, end + 645000);
+    trace.begin({}, end + 650000, end + 650001).dropped();
+    b.show(trace);
+    auto inFlight = Sample(end + 680000, 155).issue(trace);
+    CHECK(trace.recentPresentedFps(end + 685000) == 25);
+    inFlight.interrupted();
+    CHECK(!trace.recentPresentedFps(end + 685000));
+    Sample(end + 700000, 156).show(trace);
+    CHECK(!trace.recentPresentedFps(end + 710000));
+    Sample(end + 720000, 157).show(trace);
+    CHECK(trace.recentPresentedFps(end + 730000) == 50);
+    auto delayed = Sample(end + 740000, 158).issue(trace);
+    Sample(end + 760000, 159).show(trace);
+    CHECK(!trace.recentPresentedFps(end + 770000)); // No interval across a pending callback.
+    delayed.presented(end + 750000);
+    CHECK(trace.recentPresentedFps(end + 770000) == 50);
+    trace.begin({}, end + 780000, end + 780001).fallback();
+    CHECK(!trace.recentPresentedFps(end + 790000));
+    trace.reset();
+    CHECK(!trace.recentPresentedFps(end + 790000));
+}
+
 void lifetimeAndCapacity()
 {
     FrameDiagnostics::Ticket late;
@@ -201,6 +245,7 @@ void lifetimeAndCapacity()
         auto current = newest.issue(collector);
         late.presented(0);
         current.presented(newest.display);
+        CHECK(std::abs(collector.recentPresentedFps(newest.display) - 60.0) < 0.01);
         s = collector.snapshot().summary;
         CHECK(s.frames == FrameDiagnostics::capacity && s.frames == s.presented && !s.skipped);
         late = Sample(start + 90000000, 0).issue(collector);
@@ -227,6 +272,7 @@ void concurrentCallbacks()
     CHECK(snap.summary.frames == tickets.size());
     gpu.join();
     display.join();
+    CHECK(std::abs(collector.recentPresentedFps(start + 255 * 16667 + 10000) - 60.0) < 0.01);
     const auto s = collector.snapshot().summary;
     CHECK(s.presented == tickets.size() && s.gpuSamples == tickets.size());
     CHECK(s.intervalSamples == tickets.size() - 1 && !s.gaps);
@@ -239,6 +285,7 @@ int main()
     gapAttribution();
     receiveTiming();
     percentilesAndClockValidation();
+    recentPresentedFps();
     lifetimeAndCapacity();
     concurrentCallbacks();
     std::puts("Frame diagnostics passed.");

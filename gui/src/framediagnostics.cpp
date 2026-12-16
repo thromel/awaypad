@@ -99,6 +99,43 @@ uint64_t FrameDiagnostics::latestPresentationUs() const
     return state->latestDisplay;
 }
 
+double FrameDiagnostics::recentPresentedFps(uint64_t nowUs) const
+{
+    constexpr uint64_t windowUs = 2000000, inactiveUs = 500000;
+    std::lock_guard<std::mutex> lock(state->mutex);
+    const uint64_t newest = state->latestDisplay;
+    if (!newest || newest > nowUs || nowUs - newest > inactiveUs)
+        return 0;
+
+    // Walk in submission order, regardless of GPU callback order. In-flight
+    // frames at the head are normal. Never bridge an unresolved interval.
+    uint64_t oldest = 0;
+    size_t intervals = 0;
+    for (size_t i = 0; i < state->count; ++i) {
+        const auto &row = state->ring[(state->next - 1 - i) % capacity];
+        if (row.generation != state->generation)
+            break;
+        if (row.status == Event::Skipped || row.status == Event::Dropped || row.status == Event::Discarded)
+            continue;
+        if (!oldest && (row.status == Event::Pending || row.status == Event::Submitted))
+            continue;
+        if (row.status != Event::Presented || nowUs - row.display > windowUs)
+            break;
+        if (!oldest) {
+            if (row.display != newest)
+                return 0;
+        } else {
+            if (row.display == oldest)
+                continue;
+            if (row.display > oldest || oldest - row.display > inactiveUs)
+                break;
+            ++intervals;
+        }
+        oldest = row.display;
+    }
+    return intervals ? 1e6 * intervals / (newest - oldest) : 0;
+}
+
 void FrameDiagnostics::segment()
 {
     std::lock_guard<std::mutex> lock(state->mutex);

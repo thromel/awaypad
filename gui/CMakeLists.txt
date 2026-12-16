@@ -164,6 +164,26 @@ if(APPLE)
 		"-framework Metal" "-framework QuartzCore" "-framework CoreVideo" "-framework AppKit")
 endif()
 
+# The native dashboard uses macOS 14 APIs. Keep the Qt-only build available
+# on older deployment targets, non-ARM builds and non-Swift generators.
+if(CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND CMAKE_OSX_DEPLOYMENT_TARGET VERSION_GREATER_EQUAL 14
+		AND CMAKE_GENERATOR MATCHES "^(Ninja|Xcode)"
+		AND (CMAKE_OSX_ARCHITECTURES STREQUAL "arm64" OR
+			(NOT CMAKE_OSX_ARCHITECTURES AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm64")))
+	option(AWAYPAD_NATIVE_UI "Build the SwiftUI dashboard and preferences" ON)
+	if(AWAYPAD_NATIVE_UI)
+		enable_language(Swift)
+		add_subdirectory(mac)
+		target_sources(chiaki PRIVATE
+			include/macdashboard.h src/macdashboard.cpp
+			include/macpreferences.h src/macpreferences.cpp)
+		target_compile_definitions(chiaki PRIVATE AWAYPAD_NATIVE_UI=1)
+		# Keep the existing C++ link flags and deployment target.
+		set_property(TARGET chiaki PROPERTY LINKER_LANGUAGE CXX)
+		target_link_libraries(chiaki AwayPadNative "-framework SwiftUI")
+	endif()
+endif()
+
 # set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fanalyzer")
 set_target_properties(chiaki PROPERTIES
 		MACOSX_BUNDLE TRUE

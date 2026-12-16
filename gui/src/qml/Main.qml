@@ -9,6 +9,35 @@ Item {
     id: root
     property list<Item> restoreFocusItems
     property bool initialAsk: false
+    property bool nativeDashboard: false
+    // Let AppKit reveal the original scene for every modal or specialist view.
+    readonly property string nativeRoute: {
+        if (!nativeDashboard || !stack.currentItem || infoDialog.visible || confirmDialog.visible
+            || remindDialog.visible || errorHideTimer.running || errorBanner.opacity > 0
+            || displaySettingsRect.opacity || placeboSettingsRect.opacity || colorMappingSettingsRect.opacity)
+            return "legacy";
+        if (stack.currentItem instanceof MainView) return "library";
+        if (stack.currentItem instanceof AutoConnectView) return "auto";
+        if (stack.currentItem instanceof PsnView) return "psn";
+        if (stack.currentStream && stack.currentStream.nativeMenuAvailable) return "stream";
+        return "legacy";
+    }
+
+    function cancelNativeConnection() {
+        if (nativeRoute === "auto") stack.currentItem.cancel();
+        else if (nativeRoute === "psn") stack.currentItem.stop();
+        else if (Chiaki.psnCanCancel) Chiaki.psnCancel(false);
+    }
+
+    function retryNativeConnection() {
+        const backToList = nativeRoute === "psn" && !Chiaki.psnCanReconnect;
+        Chiaki.retryPsn();
+        if (backToList) root.showMainView();
+    }
+
+    function showNativeSignIn() {
+        root.showPSNTokenDialog(false, Chiaki.psnNeedsLogin);
+    }
     readonly property bool preferSeparateStreamSettingsWindows: Chiaki.window.runtimeRendererBackend === 1 && Chiaki.session
     property bool useSeparateStreamSettingsWindows: false
     Material.theme: Material.Dark
