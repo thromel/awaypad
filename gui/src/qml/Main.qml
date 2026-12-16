@@ -181,7 +181,8 @@ Item {
 
     function showRendererFallbackDialog(reason) {
         showInfoDialog(qsTr("Renderer Fallback"),
-                       qsTr("Vulkan renderer is unavailable and chiaki-ng switched to OpenGL.\n\nReason: %1").arg(reason));
+                       qsTr("Vulkan is unavailable. %1 switched to OpenGL.\n\nReason: %2")
+                           .arg(Qt.platform.os === "osx" ? "AwayPad" : "chiaki-ng").arg(reason));
     }
 
     function showRemindDialog(title, text, remotePlay, callback) {
@@ -555,7 +556,8 @@ Item {
                 root.showMainView();
             }
             root.showConfirmDialog(qsTr("Verify the renamed PS5?"),
-                qsTr("PSN found one PS5 with a different name. Only continue if you renamed your PS5.\nConnecting may wake it. Chiaki will verify the hardware address before streaming. Your registration stays unchanged."),
+                qsTr("PSN found one PS5 with a different name. Only continue if you renamed your PS5.\nConnecting may wake it. %1 will verify the hardware address before streaming. Your registration stays unchanged.")
+                    .arg(Qt.platform.os === "osx" ? "AwayPad" : "chiaki-ng"),
                 () => Chiaki.confirmPsnRename(duid));
         }
 

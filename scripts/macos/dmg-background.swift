@@ -2,7 +2,7 @@ import AppKit
 
 let width: CGFloat = 660
 let height: CGFloat = 400
-let lime = NSColor(srgbRed: 0.68, green: 0.78, blue: 0.04, alpha: 1)
+let mint = NSColor(srgbRed: 0.33, green: 0.96, blue: 0.82, alpha: 1)
 let label = CommandLine.arguments.count > 2
     ? "\(CommandLine.arguments[2].uppercased()) BUILD"
     : ""
@@ -28,8 +28,8 @@ func render(scale: CGFloat, to url: URL) throws {
 
     let bounds = NSRect(x: 0, y: 0, width: width, height: height)
     NSGradient(
-        starting: NSColor(srgbRed: 0.08, green: 0.115, blue: 0.15, alpha: 1),
-        ending: NSColor(srgbRed: 0.055, green: 0.075, blue: 0.10, alpha: 1)
+        starting: NSColor(srgbRed: 0.102, green: 0.16, blue: 0.31, alpha: 1),
+        ending: NSColor(srgbRed: 0.039, green: 0.067, blue: 0.188, alpha: 1)
     )?.draw(in: bounds, angle: -90)
 
     let arrow = NSBezierPath()
@@ -37,20 +37,20 @@ func render(scale: CGFloat, to url: URL) throws {
     arrow.line(to: NSPoint(x: 388, y: 210))
     arrow.lineWidth = 4
     arrow.lineCapStyle = .round
-    lime.setStroke()
+    mint.setStroke()
     arrow.stroke()
     let head = NSBezierPath()
     head.move(to: NSPoint(x: 404, y: 210))
     head.line(to: NSPoint(x: 384, y: 224))
     head.line(to: NSPoint(x: 384, y: 196))
     head.close()
-    lime.setFill()
+    mint.setFill()
     head.fill()
 
     let paragraph = NSMutableParagraphStyle()
     paragraph.alignment = .center
     let title = NSAttributedString(
-        string: "Drag chiaki-ng to Applications",
+        string: "Drag AwayPad to Applications",
         attributes: [
             .font: NSFont.systemFont(ofSize: 17, weight: .semibold),
             .foregroundColor: NSColor(white: 0.92, alpha: 1),
@@ -64,7 +64,7 @@ func render(scale: CGFloat, to url: URL) throws {
             string: label,
             attributes: [
                 .font: NSFont.systemFont(ofSize: 13, weight: .heavy),
-                .foregroundColor: NSColor(srgbRed: 0.055, green: 0.075, blue: 0.10, alpha: 1),
+                .foregroundColor: NSColor(srgbRed: 0.039, green: 0.067, blue: 0.188, alpha: 1),
                 .kern: 1.2,
             ]
         )
@@ -75,7 +75,7 @@ func render(scale: CGFloat, to url: URL) throws {
             width: badgeSize.width + 28,
             height: 26
         )
-        lime.setFill()
+        mint.setFill()
         NSBezierPath(roundedRect: pill, xRadius: 13, yRadius: 13).fill()
         badge.draw(at: NSPoint(x: pill.midX - badgeSize.width / 2, y: pill.midY - badgeSize.height / 2))
     }

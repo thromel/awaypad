@@ -14,7 +14,11 @@ Pane {
         {
             root.initialAsk = true;
             if(Chiaki.settings.addSteamShortcutAsk && (typeof Chiaki.createSteamShortcut === "function"))
-                root.showRemindDialog(qsTr("Official Steam artwork + controller layout"), qsTr("Would you like to either create a new non-Steam game for chiaki-ng\nor update an existing non-Steam game with the official artwork and controller layout?") + "\n\n" + qsTr("(Note: If you select no now and want to do this later, click the button or press R3 from the main menu.)"), false, () => root.showSteamShortcutDialog(true));
+                root.showRemindDialog(qsTr("Steam artwork and controller layout"),
+                    qsTr("Create or update a Steam shortcut for %1 with artwork and a controller layout?")
+                        .arg(Qt.platform.os === "osx" ? "AwayPad" : "chiaki-ng") + "\n\n" +
+                    qsTr("You can also select Create Steam Shortcut or press R3 from the main menu."),
+                    false, () => root.showSteamShortcutDialog(true));
             else if(Chiaki.settings.remotePlayAsk)
             {
                 if(!Chiaki.settings.psnRefreshToken || !Chiaki.settings.psnAuthToken || !Chiaki.settings.psnAuthTokenExpiry || !Chiaki.settings.psnAccountId)
@@ -442,13 +446,13 @@ Pane {
             bottom: parent.bottom
             margins: 20
         }
-        text: Qt.application.version
+        text: Qt.platform.os === "osx" ? "AwayPad " + Qt.application.version : Qt.application.version
     }
 
     Image {
         id: logoImage
         anchors.centerIn: parent
-        source: "qrc:/icons/chiaking-logo-white.svg"
+        source: Qt.platform.os === "osx" ? "qrc:/awaypad.svg" : "qrc:/icons/chiaking-logo-white.svg"
         sourceSize: Qt.size(Math.min(parent.width, parent.height) / 2, Math.min(parent.width, parent.height) / 2)
 
         PropertyAnimation {

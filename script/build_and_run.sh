@@ -7,7 +7,7 @@ case "${1:-}" in
     *) echo "Usage: $0 [--build-only | --verify]" >&2; exit 2 ;;
 esac
 if [[ "${1:-}" != "--build-only" ]] && pgrep -x chiaki >/dev/null; then
-    echo "Chiaki is running. Close it or use --build-only." >&2
+    echo "An AwayPad or Chiaki session is running. Close it or use --build-only." >&2
     exit 1
 fi
 if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then

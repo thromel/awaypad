@@ -270,7 +270,7 @@ QWidget *diagnosticPanel(Settings *settings, QDialog *dialog, const std::shared_
         // Freeze the selected window before the user browses for a destination.
         const auto snapshot = trace->snapshot();
         const auto path = QFileDialog::getSaveFileName(page, QObject::tr("Export frame timings"),
-            QStandardPaths::writableLocation(QStandardPaths::DownloadLocation) + "/chiaki-frames.csv",
+            QStandardPaths::writableLocation(QStandardPaths::DownloadLocation) + "/AwayPad-frames.csv",
             QObject::tr("CSV files (*.csv)"));
         if (path.isEmpty())
             return;
@@ -291,7 +291,11 @@ QWidget *diagnosticPanel(Settings *settings, QDialog *dialog, const std::shared_
 
 LaptopDialog::LaptopDialog(Settings *settings, bool diagnosticsTab, std::shared_ptr<FrameDiagnostics> diagnostics)
 {
+#ifdef Q_OS_MACOS
+    setWindowTitle(settings ? tr("AwayPad settings") : tr("AwayPad · Offline preview"));
+#else
     setWindowTitle(settings ? tr("Chiaki settings") : tr("Chiaki · Offline preview"));
+#endif
     auto *layout = new QVBoxLayout(this);
     auto *tabs = new QTabWidget;
     layout->addWidget(tabs);

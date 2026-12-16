@@ -1,9 +1,15 @@
-site_name: chiaki-ng
-repo_url: https://github.com/chiaki-ng/chiaki-ng
-site_url: https://chiaki-ng.github.io/chiaki-ng/
+# Full local reference. GitHub Pages uses script/build_macos_docs.sh.
+site_name: AwayPad · Mac guide and chiaki-ng reference
+repo_url: https://github.com/thromel/awaypad
 edit_uri: edit/main/docs
 nav:
   - Home: index.md
+  - AwayPad:
+    - Mac guide: macos-native.md
+    - Frame pacing: macos-frame-study.md
+    - Packet replay: macos-reorder-replay.md
+    - Mac packaging: macos-packaging.md
+    - Dependency notices: macos-notices.md
   - Setup:
     - Setup Overview: setup/index.md
     - Installation: setup/installation.md
@@ -23,8 +29,8 @@ nav:
     - Developing chiaki-ng on Steam Deck: diy/steamdeckdev.md
 
 theme:
-  favicon: images/chiaking.svg
-  logo: images/chiaking-logo-white.svg
+  favicon: images/awaypad.svg
+  logo: images/awaypad.svg
   features:
     - header.autohide
     - navigation.sections
@@ -63,42 +69,12 @@ theme:
         name: Switch to dark mode
 
 copyright: >
-  Copyright &copy; 2022 Street Pea –
-  <a href="#__consent">Change cookie settings</a>
+  AwayPad contributors · Based on Chiaki and chiaki-ng · Upstream documentation copyright &copy; 2022 Street Pea
 
 extra:
   social:
     - icon: fontawesome/brands/github
-      link: https://github.com/chiaki-ng/chiaki-ng
-    - icon: fontawesome/brands/reddit
-      link: https://www.reddit.com/u/Street_Pea_6693/?utm_source=share&utm_medium=ios_app&utm_name=iossmf
-    - icon: fontawesome/brands/discord
-      link: https://discord.gg/tAMbRuwXDH
-  analytics:
-    provider: google
-    property: G-LCLEDWLWSR
-    feedback:
-      title: Was this page helpful?
-      ratings:
-        - icon: material/heart
-          name: This page was helpful
-          data: 1
-          note: >-
-            Thanks for your feedback!
-        - icon: material/heart-broken
-          name: This page could be improved
-          data: 0
-          note: >- 
-            Thanks for your feedback! Help me improve this page by
-            using my <a href="https://github.com/chiaki-ng/chiaki-ng/issues/new/?title=[Feedback]+{title}+-+{url}" target="_blank" rel="noopener">feedback form</a>.
-
-  consent:
-    title: Cookie consent
-    description: >- 
-      I use cookies to recognize your repeated visits and preferences, as well
-      as to measure the effectiveness of my documentation and whether users
-      find what they're searching for. With your consent, you're helping me to
-      make my documentation better.
+      link: https://github.com/thromel/awaypad
 
 markdown_extensions:
   - abbr

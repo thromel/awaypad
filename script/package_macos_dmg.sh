@@ -4,7 +4,7 @@
 set -euo pipefail
 umask 077
 if [[ $# != 2 || "$2" != *.dmg ]]; then
-    echo "Usage: $0 path/to/chiaki-ng.app path/to/Chiaki-Local.dmg" >&2
+    echo "Usage: $0 path/to/AwayPad.app path/to/AwayPad.dmg" >&2
     exit 2
 fi
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -18,10 +18,10 @@ test -x "$app/Contents/MacOS/chiaki"
 temp="$(mktemp -d "$(dirname "$output")/.chiaki-dmg.XXXXXXXX")"
 trap 'rm -rf "$temp"' EXIT
 mkdir "$temp/payload"
-copy="$temp/payload/Chiaki Local.app"
+copy="$temp/payload/AwayPad.app"
 ditto "$app" "$copy"
 python3 -B "$repo/script/inspect_macos_bundle.py" "$copy" > "$temp/inventory.json"
-hdiutil create -quiet -fs APFS -format UDZO -volname "Chiaki Local" -srcfolder "$temp/payload" "$temp/local.dmg"
+hdiutil create -quiet -fs APFS -format UDZO -volname "AwayPad" -srcfolder "$temp/payload" "$temp/local.dmg"
 hdiutil verify -quiet "$temp/local.dmg"
 # An exclusive hard link prevents overwriting a file created during compression.
 python3 -c 'import os, sys; os.link(sys.argv[1], sys.argv[2])' "$temp/local.dmg" "$output"

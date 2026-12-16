@@ -66,7 +66,8 @@ DialogView {
             C.TextField {
                 id: name
                 Layout.preferredWidth: 400
-                text: Chiaki.settings.currentProfile ? qsTr("chiaki-ng ") + Chiaki.settings.currentProfile: qsTr("chiaki-ng")
+                text: (Qt.platform.os === "osx" ? "AwayPad" : "chiaki-ng")
+                    + (Chiaki.settings.currentProfile ? " " + Chiaki.settings.currentProfile : "")
                 firstInFocusChain: true
             }
 

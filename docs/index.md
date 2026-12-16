@@ -1,4 +1,12 @@
-# PlayStation Remote Play for Everyone
+# AwayPad
+
+**Home console. Away game.**
+
+[Open the AwayPad guide](macos-native.md) to build the Apple Silicon app, connect your PS5 and compare Metal playback with Vulkan. The [published site](https://tanzimhromel.com/awaypad/) covers the Mac fork.
+
+## Upstream chiaki-ng reference
+
+The following documentation comes from [chiaki-ng](https://github.com/chiaki-ng/chiaki-ng), built on [Chiaki](https://git.sr.ht/~thestr4ng3r/chiaki). Its releases, setup steps and support links refer to the upstream project.
 
 !!! Abstract "Site Purpose"
 

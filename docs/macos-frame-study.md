@@ -1,4 +1,4 @@
-# Measure PS5 frame pacing on a Mac
+# Measure frame pacing in AwayPad
 
 Use this when a 60 fps stream looks uneven. First try the **Frame diagnostics** tab in [the Mac guide](macos-native.md#inspect-frame-timing). It keeps the most recent 4,096 frames in memory. The longer comparison below writes a private directory to disk and only runs when requested.
 
@@ -13,12 +13,12 @@ python3 script/analyze_frame_study.py --self-test
 
 The replay uses the same arrival sequence for each policy at four staggered refresh phases at 60 and 120 Hz. Each frame has a modeled 1 ms render budget. The cases include steady input, bursts, jitter, closely spaced frames, missed predictions and visibility changes. Immediate release, the current periodic predictor, an experimental shorter prediction window and a one-slot scheduling experiment run on the same clock. The one-slot experiment can delay a frame until the next refresh and is available only in the simulator.
 
-Look for a lower count of intervals over 25 ms without a higher median or 95th percentile display delay, higher displayed age or worse long gaps. All four phases are pooled. Fixed refresh and exact timer wakes omit compositor and driver variability. A modeled win needs verification on a real display.
+Check whether fewer display intervals exceed 25 ms while the queue is still receiving frames regularly (`over25_without_input_gap`). Compare median and 95th percentile delay, displayed age and gaps over 50 ms as well. At 120 Hz, exactly three refreshes take 25 ms and fall outside this strict threshold. All four simulated phases share the same arrivals and are pooled. Fixed refresh and exact timer wakes omit compositor and driver variability. A modeled win needs verification on a real display.
 
 ## Compare two live policies on one connection
 
-1. Use a direct 60 fps PS5 connection over PSN. Keep the same resolution, codec, bitrate target, screen, VSync and video preset. With Chiaki closed, use the laptop settings to enable **Record frame timings in memory** and **Predict recurring gaps**.
-2. Close other Chiaki clients. Launch from the checkout root as shown below. This can wake your PS5 through auto-connect. Keep the game visible for about 21 minutes. Avoid changing displays, opening overlays, or switching applications. Repeat similar gameplay in each block.
+1. Use a direct 60 fps PS5 connection over PSN. Keep the same resolution, codec, bitrate target, screen, VSync and video preset. Before connecting, open AwayPad’s laptop settings and enable **Record frame timings in memory** and **Predict recurring gaps**.
+2. Quit AwayPad and any other Remote Play clients. Launch from the checkout root as shown below. This can wake your PS5 through auto-connect. Keep the game visible for about 21 minutes. Avoid changing displays, opening overlays, or switching applications. Repeat similar gameplay in each block.
 3. Use **Disconnect** when done, then quit the app. The PS5 stays awake. The shell prints the study results once the app exits.
 
 ```sh
@@ -51,7 +51,7 @@ For a [packet reorder experiment](macos-reorder-replay.md), add `CHIAKI_CAPTURE_
 
 ### Read the results
 
-- `windows.csv` contains relative time, visible state, block, prediction mode, the app’s video bitrate estimate in Mbps, its packet loss fraction and the prediction window in milliseconds and a display progress flag. A false flag pauses block advancement. The analyzer retains skipped submissions and reports exposed ticks without fresh presentations. Older recordings have no progress flag. Exclude runs without confirmed presentations from gameplay comparisons. A 20 Mbps target can produce much lower values in a quiet scene. Examine the workload in both modes.
+- `windows.csv` contains relative time, visible state, block, prediction mode, the app’s video bitrate estimate in Mbps, its packet loss fraction, the prediction window in milliseconds and a display progress flag. A false flag pauses block advancement. The analyzer retains skipped submissions and reports exposed ticks without fresh presentations. Older recordings have no progress flag. Exclude runs without confirmed presentations from gameplay comparisons. A 20 Mbps target can produce much lower values in a quiet scene. Examine the workload in both modes.
 - Every 45 seconds a worker exports overlapping frame snapshots. Keep the files together. The analyzer deduplicates by local frame ordinal and removes a second at either edge of each continuous segment or block. It never joins a missing part of the recording. Replay uses the queue arrivals and removes 350 ms at each edge.
 - **fps** counts distinct presentation intervals divided by their total duration. **skip_pct** counts zero or repeated Metal presentation timestamps among resolved presentations. Review discarded, dropped, lost and superseded frames separately.
 - **hold** measures actual queue residence including scheduling. **planned_hold** measures deliberate delay. The live study measures displayed age from local decoder output. The simulator uses queue arrival. Time-weighted age increases while the screen keeps showing an old frame.

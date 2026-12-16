@@ -1,6 +1,6 @@
-# Build and test a local Apple Silicon package
+# Package AwayPad for Apple Silicon
 
-This procedure works from a source checkout with no existing Chiaki app. It produces a locally ad-hoc signed ARM64 build and an optional disk image. It does not install the app, open a PSN session or upload a binary. A normal launch uses your existing Chiaki profile and may wake your console.
+Build a locally signed ARM64 copy of `AwayPad.app` and an optional disk image. The commands below leave your installed apps in place and keep PSN disconnected. A normal launch uses your existing chiaki-ng profile and may wake your console.
 
 ## Prepare a fresh checkout
 
@@ -15,7 +15,7 @@ brew install cmake ninja pkgconf python qt@6 qtwebengine ffmpeg opus openssl@3 \
 app="$(cat build/packaged-path)"
 ```
 
-The script uses a build-local virtual environment, OpenSSL 3, protobuf 29, the bundled curl and the project’s UPnP-disabled build option. It compiles Release and runs CTest before staging in a new subdirectory of `build/`. Set `CMAKE_BUILD_PARALLEL_LEVEL` to lower the default ten compile jobs. The launch modes without `--build-only` can connect to PSN. They refuse to interrupt a running Chiaki process.
+The script uses a build-local virtual environment, OpenSSL 3, protobuf 29, the bundled curl and the project’s UPnP-disabled build option. It compiles Release and runs CTest before staging in a new subdirectory of `build/`. Set `CMAKE_BUILD_PARALLEL_LEVEL` to lower the default ten compile jobs. The launch modes without `--build-only` can connect to PSN. They refuse to interrupt another running `chiaki` process, including AwayPad and chiaki-ng.
 
 For a repeatable test record the source and submodule revisions, macOS and SDK versions, Homebrew versions and compiler flags. Homebrew formulas can change. This recipe does not guarantee byte-for-byte identical binaries. The bundle’s minimum macOS version is the major and minor version of the build host. Test separately on each target OS.
 
@@ -43,16 +43,16 @@ The install check copies the app into a fresh temporary directory with spaces, v
 ## Make a local disk image
 
 ```sh
-image="$(dirname "$app")/Chiaki-Local.dmg"
+image="$(dirname "$app")/AwayPad.dmg"
 ./script/package_macos_dmg.sh "$app" "$image"
 ./script/test_macos_dmg.sh "$image" "$app"
 ```
 
-The first command verifies a second copy named **Chiaki Local.app**, creates a compressed APFS image, runs `hdiutil verify` and prints its SHA-256. It refuses to replace an existing output. The app is signed locally. The disk image itself is unsigned and intended for local testing only.
+The packaging script verifies a second copy named **AwayPad.app**, creates a compressed APFS image, runs `hdiutil verify` and prints its SHA-256. It refuses to replace an existing output. The app is signed locally. The disk image itself is unsigned and intended for local testing only.
 
-The second command mounts the image read-only at a temporary private path, verifies the embedded app signature and dependencies, compares its code inventory, metadata and resource seal with the source app and detaches the volume. It does not launch anything inside the image. Supply the exact app used to create the image, after any signing. Omit the second argument to skip comparison with a source app.
+The test script mounts the image read-only at a temporary private path, verifies the embedded app signature and dependencies, compares its code inventory, metadata and resource seal with the source app and detaches the volume. It does not launch anything inside the image. Supply the exact app used to create the image, after any signing. Omit the second argument to skip comparison with a source app.
 
-For a manual check, copy the app to a new empty directory under your home folder and run `"/path/to/Chiaki Local.app/Contents/MacOS/chiaki" --input-preview` to open the offline controls window. Keep your installed copy and preferences in place. Remove only the new app and disk image to undo the local test.
+For a manual check, copy the app to a new empty directory under your home folder and run `"/path/to/AwayPad.app/Contents/MacOS/chiaki" --input-preview` to open the offline controls window. Keep your installed copy and preferences in place. Remove only the new app and disk image to undo the local test.
 
 ## Before sharing a binary
 
@@ -60,7 +60,7 @@ The local dependency inventory is a starting point for a release review. Keep th
 
 | Component | Review before distribution |
 | --- | --- |
-| Chiaki, OpenSSL and vendored source | Check [COPYING](../COPYING), the [OpenSSL permission and source terms](../LICENSES/AGPL-3.0-only-OpenSSL.txt), curl, nanopb, Jerasure, GF-Complete and cpp-steam-tools. The script copies the project and vendored notices to `Contents/Resources/Licenses`. |
+| AwayPad, chiaki-ng, Chiaki, OpenSSL and vendored source | Check [COPYING](../COPYING), the [OpenSSL permission and source terms](../LICENSES/AGPL-3.0-only-OpenSSL.txt), curl, nanopb, Jerasure, GF-Complete and cpp-steam-tools. The script copies the project and vendored notices to `Contents/Resources/Licenses`. |
 | Qt, Qt WebEngine and Chromium | Review the [Qt deployment guide](https://doc.qt.io/qt-6/macos-deployment.html), [WebEngine licensing and third-party notices](https://doc.qt.io/qt-6/qtwebengine-licensing.html), all shipped modules and helper entitlements. |
 | FFmpeg, codecs and libplacebo | Record the formula versions and `ffmpeg -buildconf`. Review the exact [FFmpeg configuration and license](https://ffmpeg.org/legal.html), codec libraries and applicable patent considerations. |
 | Vulkan, MoltenVK, SDL, audio and network libraries | Review the bundled versions, notices, source availability and transitive dependencies including Vulkan Loader, SDL2-compat, SDL3, Opus, SpeexDSP, libevent, json-c and MiniUPnPc. Check the app icon, fonts and other assets separately. |

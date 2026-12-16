@@ -20,6 +20,7 @@ if(WIN32)
 endif()
 
 set(SOURCE_FILES
+	include/appbranding.h
 	include/exception.h
 	src/main.cpp
 	include/discoverymanager.h
@@ -72,7 +73,7 @@ set(SOURCE_FILES
 set(RESOURCE_FILES "")
 
 if(APPLE)
-	list(APPEND RESOURCE_FILES "chiaking.icns")
+	list(APPEND RESOURCE_FILES "awaypad.icns")
 elseif(WIN32)
 	configure_file(
 		${CMAKE_CURRENT_SOURCE_DIR}/chiaking.rc.in
@@ -167,11 +168,12 @@ endif()
 set_target_properties(chiaki PROPERTIES
 		MACOSX_BUNDLE TRUE
 		MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/MacOSXBundleInfo.plist.in"
-		MACOSX_BUNDLE_BUNDLE_NAME chiaki-ng
+		MACOSX_BUNDLE_BUNDLE_NAME AwayPad
+		MACOSX_BUNDLE_INFO_STRING "AwayPad — Remote Play for Apple Silicon"
 		MACOSX_BUNDLE_BUNDLE_VERSION ${CHIAKI_VERSION}
-		MACOSX_BUNDLE_COPYRIGHT "thestr4ng3r (AGPLv3)"
-		MACOSX_BUNDLE_GUI_IDENTIFIER "org.streetpea.chiaking"
-		MACOSX_BUNDLE_ICON_FILE chiaking.icns
+		MACOSX_BUNDLE_COPYRIGHT "AwayPad contributors. Based on Chiaki by Florian Märkl (thestr4ng3r) and chiaki-ng by Street Pea and contributors. AGPLv3."
+		MACOSX_BUNDLE_GUI_IDENTIFIER "com.thromel.AwayPad"
+		MACOSX_BUNDLE_ICON_FILE awaypad.icns
 		RESOURCE "${RESOURCE_FILES}")
 
 install(TARGETS chiaki

@@ -1,9 +1,9 @@
-# Audit local macOS dependency notices
+# Audit AwayPad’s dependency notices
 
 Run this from the checkout used to [build the app](macos-packaging.md) while its build outputs, pinned MoltenVK archive and Homebrew packages are still available. The collector works offline and leaves the signed app untouched.
 
 ```sh
-app="$HOME/Applications/Chiaki-NG-Next.app"
+app="$(cat build/packaged-path)"
 work="$(mktemp -d)"
 out="$work/notices"
 python3 -B script/collect_macos_notices.py "$app" "$out" &&
@@ -17,4 +17,4 @@ Choose a new output directory outside Git and app bundles. Its parent must exist
 - **notices/** contains unmodified text from matching packages, the installed bundle and corresponding project or pinned archive files. The collector scans package roots and common documentation and license directories. Formula-level SPDX expressions come from matching local Homebrew records and are tracked separately from the texts.
 - **SHA256SUMS** covers the report, manifest and copied files. Keep a trusted copy of the sums to compare later.
 
-On the tested build, all 237 ARM64 binaries matched local inputs. All eight installed notices matched their references. Of 55 matched Homebrew packages, 42 supplied notice files and 13 Qt packages supplied only SPDX metadata. Obtain the exact module notices, review Chromium third-party credits and locate FreeType’s referenced `FTL.TXT`. Review static code, assets, codec terms and corresponding source before distributing binaries. Repeat this check on each release candidate.
+On the build tested before the AwayPad rename, all 237 ARM64 binaries matched local inputs. All eight installed notices matched their references. Of 55 matched Homebrew packages, 42 supplied notice files and 13 Qt packages supplied only SPDX metadata. Obtain the exact module notices, review Chromium third-party credits and locate FreeType’s referenced `FTL.TXT`. Review static code, assets, codec terms and corresponding source before distributing binaries. Repeat this check on each release candidate.

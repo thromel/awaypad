@@ -1,34 +1,41 @@
-# chiaki-ng for Apple Silicon
+<p align="center">
+  <img src="docs/images/awaypad.svg" alt="" width="96" height="96">
+</p>
 
-This is **thromel’s unofficial development fork** of [chiaki-ng](https://github.com/chiaki-ng/chiaki-ng). It adds native Metal video for compatible PS5 streams, frame pacing changes and a way to verify renamed consoles over PSN.
+<h1 align="center">AwayPad</h1>
+<p align="center"><strong>Home console. Away game.</strong></p>
+<p align="center">
+  <a href="https://tanzimhromel.com/awaypad/">Mac guide</a> ·
+  <a href="https://tanzimhromel.com/awaypad/#metal-vs-vulkan">Benchmarks</a> ·
+  <a href="docs/macos-packaging.md">Build and package</a>
+</p>
 
-**[Mac guide and playback results](https://tanzimhromel.com/chiaki-ng/)** · [Guide source](docs/macos-native.md) · [Compare with upstream](https://github.com/chiaki-ng/chiaki-ng/compare/main...thromel:chiaki-ng:main)
+AwayPad is an open-source PS5 Remote Play client for Apple Silicon Macs. Connect to your home console over PlayStation Network, even when you’re away. It’s an independent fork of [chiaki-ng](https://github.com/chiaki-ng/chiaki-ng) built on [Chiaki](https://git.sr.ht/~thestr4ng3r/chiaki).
 
-The downloads and project links below belong to upstream. Build from source to try the changes in this fork.
+- **Native Metal video** displays compatible SDR frames directly from VideoToolbox.
+- **Frame diagnostics** show where a pause first appeared, from packet arrival to the screen. You can compare immediate delivery with prediction for recurring pauses.
+- **PSN reconnection** can verify a renamed PS5 against your saved registration.
 
----
+On an M5 Pro, median 1080p render time dropped from **5.955 ms with Vulkan to 0.696 ms with Metal** in an offscreen test. That’s an **8.56×** rendering speedup. [Remote playback results](https://tanzimhromel.com/awaypad/#remote-playback-over-psn) cover a separate live session. Neither test measures controller-to-screen latency.
 
-![chiaki-ng Logo](gui/res/chiaking-logo.svg)
+## Build on a Mac
 
-# [chiaki-ng](https://chiaki-ng.github.io/chiaki-ng/)
+Install the [build dependencies](https://tanzimhromel.com/awaypad/#build-the-app), then run these commands in a native ARM64 shell.
 
-An open source PlayStation remote play project serving as the next-generation of Chiaki with improvements and ongoing support now that the original Chiaki project is in maintenance mode only. [Click here to see the accompanying site for documentation, updates and more](https://chiaki-ng.github.io/chiaki-ng/).
+```sh
+git clone --recurse-submodules https://github.com/thromel/awaypad.git
+cd awaypad
+./script/build_and_run.sh --build-only
+```
 
-## Discord
-[chiaki-ng community Discord](https://discord.gg/tAMbRuwXDH)
+The script runs the tests and produces a locally signed `AwayPad.app`. It writes the app’s location to `build/packaged-path` and leaves installed apps in place. **AwayPad shares your chiaki-ng profile.** Close chiaki-ng before launching. Auto-connect can wake your PS5.
 
-## Official downloads
-Only download chiaki-ng from these sources:
+To preview the documentation locally, see [Building the documentation](docs/diy/builddocs.md).
 
-- [GitHub Releases](https://github.com/chiaki-ng/chiaki-ng/releases)
-- [Flathub](https://flathub.org/apps/io.github.streetpea.Chiaki4deck)
-- winget: `winget install --id=StreetPea.chiaki-ng -e`
-- Homebrew: `brew install --cask streetpea/streetpea/chiaki-ng`
+## Credits and license
 
-Other websites offering chiaki-ng downloads, such as chiaki-ng.com, are not run by this project, and we can't vouch for the files they serve.
+[Florian Märkl](https://git.sr.ht/~thestr4ng3r/) created [Chiaki](https://git.sr.ht/~thestr4ng3r/chiaki). [Street Pea](https://github.com/streetpea) and the [chiaki-ng contributors](https://github.com/chiaki-ng/chiaki-ng/graphs/contributors) continued that work from Chiaki 2.1.1. [thromel](https://github.com/thromel) maintains AwayPad for Apple Silicon. See the [upstream README](https://github.com/chiaki-ng/chiaki-ng#readme) for chiaki-ng releases and community links.
 
-## Disclaimer
-This project is not endorsed or certified by Sony Interactive Entertainment LLC.
+Copyright © the respective Chiaki, chiaki-ng and AwayPad contributors. Distributed under the [GNU AGPL version 3](COPYING) with [additional permission for OpenSSL](LICENSES/AGPL-3.0-only-OpenSSL.txt). Third-party components retain their own licenses.
 
-Chiaki is a Free and Open Source Software Client for PlayStation 4 and PlayStation 5 Remote Play
-for Linux, FreeBSD, OpenBSD, Android, macOS, Windows, Nintendo Switch and potentially even more platforms.
+AwayPad is independent of Sony Interactive Entertainment LLC and has no official endorsement or certification.

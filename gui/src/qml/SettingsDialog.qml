@@ -3105,7 +3105,7 @@ DialogView {
 
                     C.Button {
                         id: aboutButton
-                        text: qsTr("About %1-ng").arg(Qt.application.name)
+                        text: Qt.platform.os === "osx" ? qsTr("About AwayPad") : qsTr("About %1-ng").arg(Qt.application.name)
                         onClicked: aboutDialog.open()
                         Material.roundedScale: Material.SmallScale
                     }
@@ -3166,7 +3166,7 @@ DialogView {
             parent: Overlay.overlay
             x: Math.round((root.width - width) / 2)
             y: Math.round((root.height - height) / 2)
-            title: qsTr("About %1-ng").arg(Qt.application.name)
+            title: aboutButton.text
             modal: true
             standardButtons: Dialog.Ok
             Material.roundedScale: Material.MediumScale
@@ -3180,18 +3180,21 @@ DialogView {
 
                 Image {
                     Layout.preferredWidth: 200
+                    Layout.preferredHeight: 200
+                    Layout.alignment: Qt.AlignTop
                     fillMode: Image.PreserveAspectFit
                     verticalAlignment: Image.AlignTop
-                    source: "qrc:icons/chiaking-logo.svg"
+                    source: Qt.platform.os === "osx" ? "qrc:/awaypad.svg" : "qrc:/icons/chiaking-logo.svg"
                 }
 
                 Label {
                     Layout.preferredWidth: 400
                     verticalAlignment: Text.AlignTop
                     wrapMode: Text.Wrap
-                    text: "<h1>chiaki-ng</h1> by Street Pea, version %1
-                        <h2>Fork of Chiaki</h2> by Florian Markl at version 2.1.1
-
+                    text: (Qt.platform.os === "osx"
+                        ? "<h1>AwayPad</h1>Version %1<p>Unofficial Remote Play client for macOS. A fork of <b>chiaki-ng</b> by Street Pea and contributors.</p>"
+                        : "<h1>chiaki-ng</h1> by Street Pea and contributors, version %1").arg(Qt.application.version)
+                        + "<p>chiaki-ng builds on <b>Chiaki 2.1.1</b> by Florian Märkl and contributors.</p>
                         <p>This program is free software: you can redistribute it and/or modify
                         it under the terms of the GNU Affero General Public License version 3
                         as published by the Free Software Foundation.</p>
@@ -3199,7 +3202,7 @@ DialogView {
                         <p>This program is distributed in the hope that it will be useful,
                         but WITHOUT ANY WARRANTY; without even the implied warranty of
                         MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-                        GNU General Public License for more details.</p>".arg(Qt.application.version)
+                        GNU Affero General Public License for more details.</p>"
                 }
             }
         }

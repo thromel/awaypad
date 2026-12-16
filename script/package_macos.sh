@@ -13,13 +13,20 @@ test -x "$qt/macdeployqt"
 lipo -verify_arch arm64 "$src/Contents/MacOS/chiaki"
 stage="$(mktemp -d "$build/package.XXXXXXXX")"
 printf 'Staging in %s\n' "$stage"
-app="$stage/chiaki-ng.app"
+app="$stage/AwayPad.app"
 contents="$app/Contents"
 frameworks="$contents/Frameworks"
 resources="$contents/Resources"
 ditto "$src" "$app"
-plutil -replace CFBundleIdentifier -string org.streetpea.chiaking "$contents/Info.plist"
-plutil -replace CFBundleName -string chiaki-ng "$contents/Info.plist"
+# Refuse to package stale build metadata under a new name.
+test "$(plutil -extract CFBundleIdentifier raw "$contents/Info.plist")" = com.thromel.AwayPad
+test "$(plutil -extract CFBundleDisplayName raw "$contents/Info.plist")" = AwayPad
+cmp "$repo/gui/awaypad.icns" "$resources/awaypad.icns"
+# Incremental CMake bundles can retain the pre-rename icon. Only clean the
+# newly staged copy, leaving both the input bundle and installed apps alone.
+if [[ -f "$resources/chiaking.icns" ]]; then
+    unlink "$resources/chiaking.icns"
+fi
 # Homebrew dependencies can require the build host's minor version.
 minimum="$(sw_vers -productVersion | cut -d. -f1,2)"
 plutil -replace LSMinimumSystemVersion -string "$minimum" "$contents/Info.plist"

@@ -1,42 +1,58 @@
-site_name: chiaki-ng for Apple Silicon
-site_url: https://tanzimhromel.com/chiaki-ng/
-site_description: Compare native Metal with the previous Vulkan renderer on an M5 Pro. See frame times, CPU, GPU and memory use, and build chiaki-ng for Apple Silicon.
-repo_name: thromel/chiaki-ng
-repo_url: https://github.com/thromel/chiaki-ng
+site_name: AwayPad
+site_url: https://tanzimhromel.com/awaypad/
+site_description: Home console. Away game. Play your PS5 on an Apple Silicon Mac with AwayPad, an open-source Remote Play client with native Metal video.
+site_author: thromel
+repo_name: thromel/awaypad
+repo_url: https://github.com/thromel/awaypad
 edit_uri: ""
-copyright: Unofficial fork by thromel · Based on chiaki-ng and Chiaki · No affiliation with Sony Interactive Entertainment
+copyright: >-
+  AwayPad by <a href="https://github.com/thromel">thromel</a> ·
+  Built on <a href="https://git.sr.ht/~thestr4ng3r/chiaki">Chiaki</a>
+  and <a href="https://github.com/chiaki-ng/chiaki-ng">chiaki-ng</a> ·
+  <a href="https://github.com/thromel/awaypad/blob/main/COPYING">GNU AGPL v3</a>
+  <br>Independent of Sony Interactive Entertainment LLC.
 theme:
   name: material
   custom_dir: overrides
-  logo: images/chiaking.svg
-  favicon: images/chiaking.svg
+  logo: images/awaypad.svg
+  favicon: images/awaypad.svg
   font: false
   features:
     - navigation.top
+    - navigation.footer
     - toc.integrate
     - content.code.copy
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
-      primary: black
-      accent: indigo
+      primary: custom
+      accent: custom
       toggle:
         icon: material/weather-night
         name: Switch to dark mode
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
-      primary: black
-      accent: lime
+      primary: custom
+      accent: custom
       toggle:
         icon: material/weather-sunny
         name: Switch to light mode
 use_directory_urls: false
 nav:
   - Mac guide: index.md
-  - Frame timing: macos-frame-study.md
+  - Frame pacing: macos-frame-study.md
   - Packet replay: macos-reorder-replay.md
-  - Packaging: macos-packaging.md
+  - Mac packaging: macos-packaging.md
   - Dependency notices: macos-notices.md
+extra_css:
+  - assets/awaypad.css
+extra:
+  generator: false
+  descriptions:
+    macos-frame-study.md: Compare AwayPad’s frame pacing policies over a PSN connection and interpret the timing data from your Mac.
+    macos-reorder-replay.md: Replay video packet timing offline to measure how long AwayPad waits for missing units and when error correction helps.
+    macos-packaging.md: Build, test and package a local ARM64 copy of AwayPad on macOS.
+    macos-notices.md: Audit the licenses and third-party components in a locally built AwayPad app.
 plugins: []
 markdown_extensions:
   - tables

@@ -4,7 +4,7 @@
 set -euo pipefail
 umask 077
 if [[ $# -lt 1 || $# -gt 2 || ! -f "$1" || "$1" != *.dmg ]]; then
-    echo "Usage: $0 path/to/Chiaki-Local.dmg [path/to/source.app]" >&2
+    echo "Usage: $0 path/to/AwayPad.dmg [path/to/source.app]" >&2
     exit 2
 fi
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -35,7 +35,7 @@ path = sys.argv[1]
 if not os.path.ismount(path) or not os.statvfs(path).f_flag & os.ST_RDONLY:
     sys.exit("Expected a private read-only mount")
 PY
-app="$volume/Chiaki Local.app"
+app="$volume/AwayPad.app"
 [[ -d "$app" && ! -L "$app" ]] || { echo "Local app missing in image" >&2; exit 1; }
 python3 -B "$repo/script/inspect_macos_bundle.py" "$app" > "$work/mounted.json"
 if [[ $# == 2 ]]; then

@@ -1298,7 +1298,7 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         const bool remote_error = remote && settings == session_info.settings &&
                 (psn_timed_out || (!psn_cancelled && chiaki_quit_reason_is_error(reason)));
         if (!remote && chiaki_quit_reason_is_error(reason)) {
-            QString m = tr("Chiaki Session has quit") + ":\n" + chiaki_quit_reason_string(reason);
+            QString m = tr("Remote Play session ended") + ":\n" + chiaki_quit_reason_string(reason);
             if (!reason_str.isEmpty())
                 m += "\n" + tr("Reason") + ": \"" + reason_str + "\"";
             emit sessionError(tr("Session has quit"), m);

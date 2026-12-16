@@ -1,0 +1,63 @@
+/* Keep the guide readable with local system fonts in both appearances. */
+:root {
+  --md-text-font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --md-code-font: "SFMono-Regular", Menlo, Consolas, monospace;
+}
+[data-md-color-scheme] {
+  --md-primary-fg-color: #0a1130;
+  --md-primary-bg-color: #fff;
+  --md-footer-bg-color: #0a1130;
+  --md-footer-bg-color--dark: #080d25;
+  --md-typeset-a-color: #007969;
+  --md-accent-fg-color: #00645a;
+  --md-default-fg-color: #192342;
+  --md-default-fg-color--light: #2d3b60;
+}
+[data-md-color-scheme="slate"] {
+  --md-default-bg-color: #0e1630;
+  --md-default-fg-color: #e4eaff;
+  --md-default-fg-color--light: #c0ceee;
+  --md-typeset-a-color: #55f4d0;
+  --md-accent-fg-color: #83ceff;
+  --md-code-bg-color: #182344;
+}
+.md-header::after {
+  content: "";
+  display: block;
+  height: 2px;
+  background: linear-gradient(90deg, #55f4d0, #53b4ff);
+}
+.md-header__button.md-logo { padding: .15rem; }
+.md-header__button.md-logo img { height: 1.7rem; width: 1.7rem; }
+.md-typeset h1, .md-typeset h2 {
+  color: var(--md-default-fg-color);
+  font-weight: 680;
+  letter-spacing: -.035em;
+}
+.md-typeset h2 { margin-top: 2em; }
+.md-typeset table:not([class]) th { background: var(--md-code-bg-color); }
+.md-typeset table:not([class]) { font-variant-numeric: tabular-nums; }
+.awaypad-guide > h1 {
+  font-size: clamp(2.2rem, 7vw, 3.3rem);
+  line-height: 1.1;
+  letter-spacing: -.055em;
+  margin-bottom: .25rem;
+}
+.awaypad-guide > h1::before {
+  content: "";
+  float: right;
+  width: clamp(3.6rem, 12vw, 6.5rem);
+  aspect-ratio: 1;
+  background: url("../images/awaypad.svg") center / contain no-repeat;
+  margin: 0 .5rem .5rem 1rem;
+}
+.awaypad-guide > p:first-of-type {
+  margin: 0 0 1.2rem;
+  color: var(--md-typeset-a-color);
+  letter-spacing: -.025em;
+  font-size: clamp(.95rem, 3vw, 1.25rem);
+}
+.awaypad-guide > p:nth-of-type(3) a { font-weight: 600; }
+@media (max-width: 26em) {
+  .awaypad-guide > h1::before { width: 2.4rem; margin: 0; }
+}

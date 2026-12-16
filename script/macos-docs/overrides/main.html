@@ -1,11 +1,45 @@
 {% extends "base.html" %}
+{% set home_title = "AwayPad · PS5 Remote Play for Apple Silicon" %}
+{% block site_meta %}
+  {# Keep flat subpage URLs while sharing the project root as the home URL. #}
+  {% if page and page.is_homepage %}
+    {{ super() | replace(config.site_url ~ "index.html", config.site_url) }}
+  {% else %}
+    {{ super() }}
+  {% endif %}
+{% endblock %}
+{% block htmltitle %}
+  {% if page and page.is_homepage %}
+    <title>{{ home_title }}</title>
+  {% else %}
+    {{ super() }}
+  {% endif %}
+{% endblock %}
 {% block extrahead %}
   {{ super() }}
-  <meta property="og:type" content="website">
-  <meta property="og:title" content="{{ config.site_name | e }}">
-  <meta property="og:description" content="{{ config.site_description | e }}">
-  <meta property="og:url" content="{{ config.site_url | e }}">
-  <meta property="og:image" content="{{ config.site_url | e }}images/chiaking-logo.png">
-  <meta property="og:image:alt" content="chiaki-ng logo">
-  <meta name="twitter:card" content="summary_large_image">
+  {% if page %}
+    {% set title = home_title if page.is_homepage else page.title ~ " · " ~ config.site_name %}
+    {% set description = config.extra.descriptions.get(page.file.src_uri, config.site_description) %}
+    {% set preview = config.site_url ~ "images/awaypad.png" %}
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="{{ config.site_name | e }}">
+    <meta property="og:title" content="{{ title | e }}">
+    <meta property="og:description" content="{{ description | e }}">
+    <meta property="og:url" content="{{ (config.site_url if page.is_homepage else page.canonical_url) | e }}">
+    <meta property="og:image" content="{{ preview | e }}">
+    <meta property="og:image:type" content="image/png">
+    <meta property="og:image:width" content="1024">
+    <meta property="og:image:height" content="1024">
+    <meta property="og:image:alt" content="AwayPad app icon">
+    <meta name="twitter:card" content="summary">
+    <meta name="twitter:title" content="{{ title | e }}">
+    <meta name="twitter:description" content="{{ description | e }}">
+    <meta name="twitter:image" content="{{ preview | e }}">
+    <meta name="twitter:image:alt" content="AwayPad app icon">
+  {% endif %}
+{% endblock %}
+{% block content %}
+  {% if page and page.is_homepage %}<div class="awaypad-guide">{% endif %}
+  {{ super() }}
+  {% if page and page.is_homepage %}</div>{% endif %}
 {% endblock %}

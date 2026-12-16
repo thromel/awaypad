@@ -573,7 +573,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	}
 	err = chiaki_session_init(&session, &chiaki_connect_info, GetChiakiLog());
 	if(err != CHIAKI_ERR_SUCCESS)
-		throw ChiakiException("Chiaki Session Init failed: " + QString::fromLocal8Bit(chiaki_error_string(err)));
+		throw ChiakiException("Stream session initialization failed: " + QString::fromLocal8Bit(chiaki_error_string(err)));
 	memcpy(session.expected_server_mac, connect_info.expected_server_mac.GetMAC(), sizeof(session.expected_server_mac));
 	ChiakiCtrlDisplaySink display_sink;
 	display_sink.user = this;
@@ -842,7 +842,7 @@ void StreamSession::Start()
 	ChiakiErrorCode err = chiaki_session_start(&session);
 	if(err != CHIAKI_ERR_SUCCESS)
 	{
-		throw ChiakiException("Chiaki Session Start failed");
+		throw ChiakiException("Stream session start failed");
 	}
 	session_started = true;
 }

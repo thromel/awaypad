@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Packages chiaki-ng.app as a DMG with an Applications shortcut to drag it onto.
-# usage: macos-dmg.sh <chiaki-ng.app> <output.dmg> [label]
+# Packages AwayPad.app as a DMG with an Applications shortcut to drag it onto.
+# usage: macos-dmg.sh <AwayPad.app> <output.dmg> [label]
 # A label, such as "weekly", is drawn on the background as "WEEKLY BUILD".
 set -euo pipefail
 
 if [[ $# -lt 2 || $# -gt 3 ]]; then
-    echo "usage: $0 <chiaki-ng.app> <output.dmg> [label]" >&2
+    echo "usage: $0 <AwayPad.app> <output.dmg> [label]" >&2
     exit 1
 fi
 
@@ -16,6 +16,12 @@ label="${3:-}"
 
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
+
+# Some inherited build jobs use the upstream name for the staging directory.
+if [[ "$(basename "$app")" != AwayPad.app ]]; then
+    ditto "$app" "$work_dir/AwayPad.app"
+    app="$work_dir/AwayPad.app"
+fi
 
 swift "$script_dir/macos/dmg-background.swift" "$work_dir" ${label:+"$label"}
 tiffutil -cathidpicheck "$work_dir/dmg-background.png" "$work_dir/dmg-background@2x.png" \
@@ -34,4 +40,4 @@ fi
 rm -f "$dmg"
 "$dmgbuild" -s "$script_dir/macos/dmg-settings.py" \
     -D app="$app" -D background="$work_dir/dmg-background.tiff" \
-    chiaki-ng "$dmg"
+    AwayPad "$dmg"

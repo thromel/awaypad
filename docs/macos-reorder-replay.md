@@ -1,6 +1,6 @@
-# Replay video packet timing offline
+# Replay AwayPad packet timing offline
 
-Use this test to measure how long Chiaki waits for missing video units and when extra waiting helps reconstruct a frame. It builds in a temporary directory with a C11 compiler and the checkout’s Jerasure and GF-Complete submodules. It leaves the live **16 ms** timeout unchanged. It never opens a socket or launches Chiaki.
+Use this test to measure how long AwayPad waits for missing video units and when extra waiting helps reconstruct a frame. It builds in a temporary directory with a C11 compiler and the checkout’s Jerasure and GF-Complete submodules. It leaves the live **16 ms** timeout unchanged. It never opens a socket or launches AwayPad.
 
 Run from the checkout root with the built-in cases, or add one private packet timing file to include a case labeled `trace`.
 

@@ -11,7 +11,7 @@ assignees: ''
 A clear and concise description of what the bug is.
 
 **Debug Log**
-Please attach a log with verbose logging enabled.
+Share relevant messages only. Remove account and console identifiers, addresses, registration keys and PSN credentials.
 
 **To Reproduce**
 Steps to reproduce the behavior:
@@ -27,10 +27,10 @@ A clear and concise description of what you expected to happen.
 If applicable, add screenshots to help explain your problem.
 
 **Desktop (please complete the following information):**
- - OS: [e.g. SteamOS]
- - Version [e.g. 22]
- - Device [e.g. Steam Deck]
- - chiaki-ng Version [e.g. 1.6.2]
+ - macOS version
+ - Mac model and chip
+ - AwayPad version or commit
+ - Connection over LAN or PSN
 
 **Additional context**
 Add any other context about the problem here.

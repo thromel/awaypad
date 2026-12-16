@@ -1,18 +1,20 @@
-# PS5 Remote Play on Apple Silicon
+# AwayPad
 
-[thromel’s unofficial fork](https://github.com/thromel/chiaki-ng) of [chiaki-ng](https://github.com/chiaki-ng/chiaki-ng) adds native Metal video for compatible PS5 streams, adjusts frame pacing and helps you reconnect to a renamed console over PlayStation Network (PSN).
+**Home console. Away game.**
 
-**Build from source to try these changes.** The build below creates a separate, locally signed app and keeps your existing installation in place.
+Play your PS5 on an Apple Silicon Mac over PlayStation Network (PSN). AwayPad sends compatible video frames straight from VideoToolbox to Metal. If the picture stutters, frame diagnostics can show where the delay first appeared.
 
-[Build the app](#build-the-app) · [Configure Metal](#configure-metal) · [Metal vs Vulkan](#metal-vs-vulkan) · [CPU, GPU and memory use](#playback-results)
+[Build the app](#build-the-app) · [Configure Metal](#configure-metal) · [Playback results](#metal-vs-vulkan)
+
+**Already using chiaki-ng?** AwayPad shares your saved profile, settings and console registrations. Keep your original installation and quit it before opening AwayPad. Auto-connect can wake your PS5.
 
 ## Build the app
 
-Use a native ARM64 shell on an Apple Silicon Mac with Xcode Command Line Tools, Homebrew and Python 3.10 or newer. Clone the fork and install its dependencies, including Qt WebEngine for the packaged app.
+Use a native ARM64 shell on an Apple Silicon Mac with Xcode Command Line Tools, Homebrew and Python 3.10 or newer. Clone AwayPad and install its dependencies, including Qt WebEngine for the packaged app.
 
 ```sh
-git clone --recurse-submodules https://github.com/thromel/chiaki-ng.git
-cd chiaki-ng
+git clone --recurse-submodules https://github.com/thromel/awaypad.git
+cd awaypad
 brew install cmake ninja pkgconf python qt@6 qtwebengine ffmpeg opus openssl@3 \
   nasm protobuf@29 speexdsp libplacebo json-c miniupnpc libevent \
   sdl2-compat sdl3 vulkan-headers vulkan-loader
@@ -20,7 +22,7 @@ brew install cmake ninja pkgconf python qt@6 qtwebengine ffmpeg opus openssl@3 \
 
 ### Prepare MoltenVK
 
-The build downloads the pinned Khronos MoltenVK v1.4.2 archive, checks its SHA-256 and stages the ARM64 driver for the Vulkan fallback. No existing copy of Chiaki is required. See [Mac packaging](macos-packaging.md) for offline inputs, relocation checks and local disk images.
+The build downloads the pinned Khronos MoltenVK v1.4.2 archive, checks its SHA-256 and stages the ARM64 driver for the Vulkan fallback. You can build AwayPad on a fresh Mac. See [Mac packaging](macos-packaging.md) for offline inputs, relocation checks and local disk images.
 
 ### Compile and package
 
@@ -28,7 +30,7 @@ The build downloads the pinned Khronos MoltenVK v1.4.2 archive, checks its SHA-2
 ./script/build_and_run.sh --build-only
 ```
 
-The script creates a Python environment in `build/local/py`, builds Release with CMake and Ninja, runs CTest and verifies the app bundle. The app keeps the upstream version number. Its minimum macOS version matches the build machine’s major and minor version.
+The script creates a Python environment in `build/local/py`, builds Release with CMake and Ninja, runs CTest and verifies the app bundle. It writes the path to the locally signed `AwayPad.app` to `build/packaged-path`. The executable remains named `chiaki` for compatibility. The app’s minimum macOS version matches the build machine’s major and minor version.
 
 ### Test without connecting
 
@@ -42,13 +44,15 @@ Run the graphics tests from a logged-in Mac desktop. They exercise the Metal ren
 
 ## Configure Metal
 
-Close other Chiaki instances first. **The app shares your existing preferences and registrations.** If auto-connect is enabled, opening it can wake your PS5.
+Quit any running copy of AwayPad or chiaki-ng. Open the app you just built.
 
 ```sh
 open "$(cat build/packaged-path)"
 ```
 
-For a remote PS5 session over PSN, use these settings. Restart the app if prompted.
+For first-time setup, turn on **Settings → System → Remote Play → Enable Remote Play** on your PS5 and follow the [upstream console registration steps](https://chiaki-ng.github.io/chiaki-ng/setup/configuration/). If your console is already registered, use its saved entry.
+
+For a remote PS5 session over PSN, use these settings. Restart AwayPad if prompted.
 
 | Setting | Value |
 | --- | --- |
@@ -65,15 +69,15 @@ Vulkan handles the interface. Compatible frames go directly from VideoToolbox to
 
 On macOS 14 or later the native layer requests up to 120 Hz while visible. This gives a 60 fps stream more opportunities to display arriving frames and can use more power. The PS5 still sends at most 60 frames per second with this profile.
 
-## Play without a controller
+## Preview laptop controls
 
-To try the controls offline, run this from your build directory's parent. The preview loads the default bindings, skips profile setup and makes no connection.
+To try the experimental keyboard and pointer layouts offline, run this from the checkout root. The preview loads the default bindings, skips profile setup and makes no connection.
 
 ```sh
 open -n "$(cat build/packaged-path)" --args --input-preview
 ```
 
-To choose a layout before auto-connect, quit Chiaki and open the offline settings window.
+To choose a layout before auto-connect, quit AwayPad and open the offline settings window.
 
 ```sh
 open -n "$(cat build/packaged-path)" --args --laptop-settings
@@ -87,9 +91,9 @@ You can also open **Settings → Keys → Laptop controls and preview**, or pres
 | Keyboard | WASD moves the left stick. IJKL moves the right stick. Hold Shift for half speed. |
 | Keyboard + pointer camera | Adds right-stick motion from the mouse or trackpad inside the window. IJKL takes priority. The camera recenters after 45 ms without motion or when the pointer leaves. |
 
-**Experimental controls.** Check stick movement in the offline preview. During a remote test, menu navigation worked but the game did not respond to a pointer sweep. Keep your original profile available.
+**In-game support is experimental.** In a remote test, arrow keys worked in the console menus, but WASD and pointer movement did not move the player or camera in the game. Check the preview before saving and keep a controller available.
 
-Both laptop layouts enable keyboard input and show any keys they override before saving. Opposite directions cancel until one is released. Other bindings remain available. With the default map, Return is Cross, Backspace is Circle, the arrows are the D-pad, 1 and 4 are L2 and R2, T clicks the touchpad, and O opens Options. With Mouse Touchpad enabled, left dragging still swipes and a secondary click presses the pad. The pointer stays free and can reach the window edge. Use IJKL for a continuous turn.
+Both laptop layouts enable keyboard input and show any keys they override before saving. Opposite directions cancel until one is released. Other bindings remain available. With the default map, Return is Cross, Backspace is Circle, the arrows are the D-pad, 1 and 4 are L2 and R2, T clicks the touchpad, and O opens Options. With Mouse Touchpad enabled, left dragging still swipes and a secondary click presses the pad. The pointer stays free and can reach the window edge. In the preview, hold IJKL for sustained right-stick input.
 
 ## Inspect frame timing
 
@@ -112,7 +116,7 @@ For a controlled run, follow the [frame study guide](macos-frame-study.md). The 
 
 When opening a saved PS5, watch the connection message for sign-in, console lookup, network setup and the first video frame. An empty result, disabled Remote Play and a name mismatch have different remedies. **Retry** checks again without deleting a registration. If sign-in is requested, complete it personally in the PSN sign-in flow.
 
-Open the stream menu with **⌘O** and choose **Disconnect** to end Remote Play and leave the console awake. After the Mac wakes with a previously active PSN session, Chiaki waits for networking before attempting the same console up to three times. Cancelling stops the retry sequence.
+Open the stream menu with **⌘O** and choose **Disconnect** to end Remote Play and leave the console awake. After the Mac wakes with a previously active PSN session, AwayPad waits for networking before attempting the same console up to three times. Cancelling stops the retry sequence.
 
 ## Reconnect a renamed PS5
 
@@ -122,7 +126,7 @@ This build skips UPnP port mapping. Connections that depend on UPnP may fail. Se
 
 ## Metal vs Vulkan
 
-On an M5 Pro, native Metal rendered 1080p frames **8.56× faster** than the previous Vulkan renderer in an offscreen benchmark. Median render time fell from **5.955 ms to 0.696 ms** per frame.
+On an M5 Pro, native Metal rendered 1080p frames with an **8.56× speedup** over the previous Vulkan renderer in an offscreen benchmark. Median render time fell from **5.955 ms to 0.696 ms** per frame.
 
 | Output size | Previous Vulkan renderer | Native Metal | Speedup |
 | --- | ---: | ---: | ---: |
@@ -180,4 +184,12 @@ To test without the refresh request, run this command.
 open --env CHIAKI_DISABLE_HIGH_REFRESH=1 "$(cat build/packaged-path)"
 ```
 
-To return to your previous build, quit the test app and open your original installation. Keep your settings and registration in place.
+To return to your previous build, quit AwayPad and open your original installation. Keep your settings and registration in place.
+
+## Credits and license
+
+AwayPad is [thromel’s independent fork](https://github.com/thromel/awaypad) of [chiaki-ng](https://github.com/chiaki-ng/chiaki-ng). Street Pea and the chiaki-ng contributors continued work on [Chiaki](https://git.sr.ht/~thestr4ng3r/chiaki), the Remote Play client created by Florian Märkl, starting from Chiaki 2.1.1.
+
+Copyright © the respective Chiaki, chiaki-ng and AwayPad contributors. See the [GNU AGPL version 3](../COPYING), [additional permission for OpenSSL](../LICENSES/AGPL-3.0-only-OpenSSL.txt) and [third-party notices](macos-notices.md).
+
+Sony Interactive Entertainment LLC does not endorse or certify AwayPad.

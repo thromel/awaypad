@@ -1,4 +1,20 @@
-# Building the Documentation Yourself
+# Building the documentation
+
+## AwayPad for Mac
+
+Install MkDocs Material in a local Python environment. From the repository root, run the following commands to build and preview the [AwayPad guide](https://tanzimhromel.com/awaypad/).
+
+```sh
+python3 -m venv build/docs-env
+source build/docs-env/bin/activate
+python3 -m pip install mkdocs-material
+./script/build_macos_docs.sh
+python3 -m http.server --bind 127.0.0.1 --directory build/macos-docs 8000
+```
+
+Open [the local preview](http://127.0.0.1:8000/). The guide uses the Mac pages under `docs/` and the theme in `script/macos-docs/`. The root MkDocs configuration keeps the wider chiaki-ng reference available separately.
+
+## Original chiaki-ng documentation
 
 !!! warning "For Documentation Contributors Only"
 
