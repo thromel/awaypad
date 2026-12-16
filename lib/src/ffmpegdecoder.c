@@ -16,6 +16,7 @@
 typedef struct decoder_timings_t
 {
 	ChiakiTimedVideoSink sink;
+	uint32_t receiver_losses;
 	unsigned int next;
 	struct
 	{
@@ -193,6 +194,8 @@ static bool decoder_submit_sample(uint8_t *buf, size_t buf_size, int32_t frames_
 	chiaki_mutex_lock(&decoder->mutex);
 	DecoderScratch *scratch = decoder->codec_context->opaque;
 	decoder->frames_lost += frames_lost;
+	if(scratch->timings && frames_lost > 0)
+		scratch->timings->receiver_losses += (uint32_t)frames_lost;
 	decoder->frame_recovered |= frame_recovered;
 	uint64_t now_us = chiaki_time_now_monotonic_us();
 	if(decoder->synthetic_last_sample_time_us)
@@ -376,6 +379,11 @@ CHIAKI_EXPORT ChiakiFfmpegFrame chiaki_ffmpeg_decoder_pull_frame_timed(ChiakiFfm
 			{
 				*timing = timings->history[slot].timing;
 				timing->decoded_us = decoded_us;
+				// The existing aggregate includes both receiver losses and
+				// discarded outputs, including drops on send backpressure.
+				timing->frames_lost = timings->receiver_losses;
+				if(decoder->frames_lost > 0 && (uint32_t)decoder->frames_lost >= timings->receiver_losses)
+					timing->decoder_discarded = (uint32_t)decoder->frames_lost - timings->receiver_losses;
 				break;
 			}
 		}
@@ -386,6 +394,8 @@ CHIAKI_EXPORT ChiakiFfmpegFrame chiaki_ffmpeg_decoder_pull_frame_timed(ChiakiFfm
 	bool recovered = frame && decoder->frame_recovered;
 	if(frame)
 	{
+		if(scratch->timings)
+			scratch->timings->receiver_losses = 0;
 		decoder->frames_lost = 0;
 		decoder->frame_recovered = false;
 		if(recovered)

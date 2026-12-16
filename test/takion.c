@@ -9,6 +9,7 @@
 #define CHIAKI_UNIT_TEST
 #include "../lib/src/takionsendbuffer.c"
 #include "../lib/src/takion_av.h"
+#include "../lib/src/videotiming.h"
 
 #include "test_log.h"
 
@@ -23,6 +24,68 @@
 #include <sys/time.h>
 #endif
 
+
+static MunitResult test_media_trace(const MunitParameter params[], void *user)
+{
+	ChiakiMediaTrace trace = {0};
+	ChiakiTakionAVPacket video = { .is_video = true, .frame_index = UINT16_MAX };
+	ChiakiTakionAVPacket audio = {0};
+	ChiakiTakionAVPacket haptics = { .is_haptics = true };
+	chiaki_media_trace_record(NULL, &video, 100, 90); // diagnostics disabled
+	chiaki_media_trace_record(&trace, &video, 10000, 100);
+	chiaki_media_trace_record(&trace, &video, 10001, 1);
+
+	// Audio continues over a 90 ms video interruption, across index wrap.
+	for(unsigned int i = 1; i <= 8; i++)
+		chiaki_media_trace_record(&trace, &audio, 10001 + 10000 * i, 9500);
+	video.frame_index = 0;
+	chiaki_media_trace_record(&trace, &video, 100001, 1500);
+	chiaki_media_trace_record(&trace, &video, 100002, 1);
+	ChiakiVideoTiming timing = { .frame_index = UINT16_MAX, .first_packet_us = 100003 };
+	chiaki_media_trace_collect(&trace, &timing);
+	munit_assert_uint64(timing.first_receive_us, ==, 10000);
+	munit_assert_uint64(timing.max_receive_wait_us, ==, 100);
+
+	timing = (ChiakiVideoTiming){ .frame_index = 0, .first_packet_us = 100004 };
+	chiaki_media_trace_collect(&trace, &timing);
+	munit_assert_uint64(timing.first_receive_us, ==, 100001);
+	munit_assert_uint64(timing.max_video_gap_us, ==, 90000);
+	munit_assert_uint64(timing.max_media_gap_us, ==, 10000);
+	munit_assert_uint64(timing.max_receive_wait_us, ==, 9500);
+
+	// Audio ends a common silence before the next video packet arrives.
+	chiaki_media_trace_record(&trace, &haptics, 120002, 10000);
+	chiaki_media_trace_record(&trace, &audio, 180002, 40000);
+	video.frame_index = 1;
+	chiaki_media_trace_record(&trace, &video, 180102, 20);
+	timing = (ChiakiVideoTiming){ .frame_index = 1, .first_packet_us = 180103 };
+	chiaki_media_trace_collect(&trace, &timing);
+	munit_assert_uint64(timing.max_video_gap_us, ==, 80100);
+	munit_assert_uint64(timing.max_media_gap_us, ==, 80000);
+	munit_assert_uint64(timing.max_receive_wait_us, ==, 40000);
+
+	// Postponed first units have unknown receive time. A newer sample
+	// cannot supply a replacement or leak across a ring collision.
+	video.frame_index = 2;
+	chiaki_media_trace_record(&trace, &video, 0, 0);
+	chiaki_media_trace_record(&trace, &video, 200000, 20);
+	timing = (ChiakiVideoTiming){ .frame_index = 2, .first_packet_us = 200001 };
+	chiaki_media_trace_collect(&trace, &timing);
+	munit_assert_uint64(timing.first_receive_us, ==, 0);
+	munit_assert_uint64(timing.max_receive_wait_us, ==, 0);
+	video.frame_index = 3;
+	chiaki_media_trace_record(&trace, &video, 220000, 400);
+	video.frame_index += CHIAKI_MEDIA_TRACE_CAPACITY;
+	chiaki_media_trace_record(&trace, &video, 240000, 200);
+	timing = (ChiakiVideoTiming){ .frame_index = 3, .first_packet_us = 240001 };
+	chiaki_media_trace_collect(&trace, &timing);
+	munit_assert_uint64(timing.first_receive_us, ==, 0);
+	timing.frame_index = video.frame_index;
+	chiaki_media_trace_collect(&trace, &timing);
+	munit_assert_uint64(timing.first_receive_us, ==, 240000);
+	munit_assert_uint64(timing.max_receive_wait_us, ==, 200);
+	return MUNIT_OK;
+}
 
 static MunitResult test_av_reorder_burst(const MunitParameter params[], void *user)
 {
@@ -433,6 +496,11 @@ static MunitResult test_takion_send_after_receive_error(const MunitParameter par
 }
 
 MunitTest tests_takion[] = {
+	{
+		"/media_trace",
+		test_media_trace,
+		NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL
+	},
 	{
 		"/av_reorder_burst",
 		test_av_reorder_burst,

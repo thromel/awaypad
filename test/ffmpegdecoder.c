@@ -4,6 +4,7 @@
 #include <limits.h>
 #include <string.h>
 #include "test_log.h"
+#include "../lib/src/videotiming.h"
 
 #include <chiaki/fec.h>
 #include <chiaki/ffmpegdecoder.h>
@@ -248,6 +249,7 @@ static MunitResult test_receiver_timing(const MunitParameter params[], void *use
 	session.log = get_test_log();
 	session.connect_info.video_profile.codec = CHIAKI_CODEC_H264;
 	munit_assert_true(chiaki_ffmpeg_decoder_attach_timed(&decoder, &session));
+	ChiakiTimedVideoSink *sink = session.video_sample_cb_user;
 	ChiakiVideoReceiver receiver;
 	chiaki_video_receiver_init(&receiver, &session, NULL);
 	receiver.profile_cur = 0; // The IDR fixture already contains the codec headers.
@@ -274,19 +276,28 @@ static MunitResult test_receiver_timing(const MunitParameter params[], void *use
 		packet.unit_index = 0;
 		packet.data = units;
 		packet.data_size = unit_size;
+		// Include a loss on a frame superseded before the pull.
+		if(i == 2)
+			receiver.frames_lost = 2;
 		uint64_t before = chiaki_time_now_monotonic_us();
+		chiaki_media_trace_record(&sink->media, &packet, before, 10 + i);
 		chiaki_video_receiver_av_packet(&receiver, &packet);
 		uint64_t after_first = chiaki_time_now_monotonic_us();
 		packet.unit_index = i == 7 ? 2 : 1;
 		packet.data = units + packet.unit_index * unit_size;
 		packet.data_size = i == 7 ? unit_size : unit_size - padding;
+		chiaki_media_trace_record(&sink->media, &packet, after_first, 1);
 		chiaki_video_receiver_av_packet(&receiver, &packet);
 		if(i != 1 && i != 7)
 			continue; // Let FFmpeg drop older frames during this burst.
 
 		ChiakiFfmpegFrame output = chiaki_ffmpeg_decoder_pull_frame_timed(&decoder, &lost, &timing);
 		munit_assert_not_null(output.frame);
-		munit_assert_int(lost, ==, i == 1 ? 0 : 5);
+		munit_assert_int(lost, ==, i == 1 ? 0 : 7);
+		munit_assert_uint32(timing.frames_lost, ==, i == 1 ? 0 : 2);
+		munit_assert_uint32(timing.decoder_discarded, ==, i == 1 ? 0 : 5);
+		munit_assert_uint64(timing.first_receive_us, ==, before);
+		munit_assert_uint64(timing.max_receive_wait_us, ==, 10 + i);
 		munit_assert_uint16(timing.frame_index, ==, i);
 		munit_assert_int(timing.fec_recovered, ==, i == 7);
 		munit_assert_uint64(before, <=, timing.first_packet_us);
@@ -302,6 +313,9 @@ static MunitResult test_receiver_timing(const MunitParameter params[], void *use
 	munit_assert_int(ready, ==, 7);
 	ChiakiFfmpegFrame empty = chiaki_ffmpeg_decoder_pull_frame_timed(&decoder, &lost, &timing);
 	munit_assert_null(empty.frame);
+	munit_assert_uint64(timing.first_receive_us, ==, 0);
+	munit_assert_uint32(timing.frames_lost, ==, 0);
+	munit_assert_uint32(timing.decoder_discarded, ==, 0);
 	munit_assert_uint64(timing.first_packet_us, ==, 0);
 	munit_assert_uint64(timing.decoded_us, ==, 0);
 	munit_assert_false(timing.fec_recovered);
@@ -313,6 +327,9 @@ static MunitResult test_receiver_timing(const MunitParameter params[], void *use
 	munit_assert_true(session.video_sample_cb(untagged, sizeof(idr), 0, false, session.video_sample_cb_user));
 	ChiakiFfmpegFrame output = chiaki_ffmpeg_decoder_pull_frame_timed(&decoder, &lost, &timing);
 	munit_assert_not_null(output.frame);
+	munit_assert_uint64(timing.first_receive_us, ==, 0);
+	munit_assert_uint32(timing.frames_lost, ==, 0);
+	munit_assert_uint32(timing.decoder_discarded, ==, 0);
 	munit_assert_uint64(timing.first_packet_us, ==, 0);
 	munit_assert_uint64(timing.decoded_us, ==, 0);
 	av_frame_free(&output.frame);

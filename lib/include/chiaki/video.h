@@ -25,12 +25,21 @@ typedef struct chiaki_video_profile_t
  */
 typedef struct chiaki_video_timing_t
 {
+	// Packet times precede reordering. Gaps and successful receive waits are
+	// maxima over packets ending at this frame's video units, including any
+	// audio received between video units. A zero receive time means unknown.
+	uint64_t first_receive_us;
+	uint64_t max_video_gap_us;
+	uint64_t max_media_gap_us;
+	uint64_t max_receive_wait_us;
 	uint64_t first_packet_us;   // First packet at the video receiver, after reordering
 	uint64_t assembly_start_us; // Start of final assembly, including any FEC repair
 	uint64_t assembled_us;
 	uint64_t decode_start_us;   // Before the first avcodec_send_packet attempt
 	uint64_t decode_submit_us;  // Packet accepted by FFmpeg
 	uint64_t decoded_us;        // Decoded output retrieved by the consumer
+	uint32_t frames_lost;       // Receiver losses since previous decoded output
+	uint32_t decoder_discarded; // Decoded frames discarded over the same interval
 	uint16_t frame_index;
 	bool fec_recovered;
 } ChiakiVideoTiming;

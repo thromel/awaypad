@@ -260,6 +260,7 @@ static ChiakiErrorCode chiaki_video_receiver_flush_frame(ChiakiVideoReceiver *vi
 	{
 		timing.assembled_us = chiaki_time_now_monotonic_us();
 		timing.fec_recovered = flush_result == CHIAKI_FRAME_PROCESSOR_FLUSH_RESULT_FEC_SUCCESS;
+		chiaki_media_trace_collect(&sink->media, &timing);
 	}
 
 	if(flush_result == CHIAKI_FRAME_PROCESSOR_FLUSH_RESULT_FAILED

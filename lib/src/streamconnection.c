@@ -26,6 +26,7 @@
 
 #include "utils.h"
 #include "pb_utils.h"
+#include "videotiming.h"
 
 
 #define STREAM_CONNECTION_PORT 9296
@@ -60,6 +61,23 @@ static void stream_connection_takion_data_expect_streaminfo(ChiakiStreamConnecti
 static ChiakiErrorCode stream_connection_send_streaminfo_ack(ChiakiStreamConnection *stream_connection);
 static void stream_connection_takion_av(ChiakiStreamConnection *stream_connection, ChiakiTakionAVPacket *packet);
 static ChiakiErrorCode stream_connection_send_heartbeat(ChiakiStreamConnection *stream_connection);
+
+// Other Takion clients use unrelated callback contexts. Inspect the user
+// pointer only for our stream callback, before receiving any packets.
+ChiakiMediaTrace *chiaki_stream_connection_media_trace(ChiakiTakion *takion)
+{
+	if(takion->cb != stream_connection_takion_cb || !takion->cb_user)
+		return NULL;
+	ChiakiStreamConnection *connection = takion->cb_user;
+	ChiakiSession *session = connection->session;
+	if(&connection->takion != takion || !session || session->video_sample_cb != chiaki_timed_video_sample_cb)
+		return NULL;
+	ChiakiTimedVideoSink *sink = session->video_sample_cb_user;
+	if(!sink)
+		return NULL;
+	memset(&sink->media, 0, sizeof(sink->media));
+	return &sink->media;
+}
 
 CHIAKI_EXPORT ChiakiErrorCode chiaki_stream_connection_init(ChiakiStreamConnection *stream_connection, ChiakiSession *session, double packet_loss_max)
 {
