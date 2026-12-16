@@ -63,6 +63,7 @@
 #include <miniupnpc/upnpcommands.h>
 #include <miniupnpc/upnperrors.h>
 
+#include "psndevices.h"
 #include <chiaki/remote/holepunch.h>
 #include <chiaki/stoppipe.h>
 #include <chiaki/thread.h>
@@ -527,7 +528,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_holepunch_list_devices(
             long http_code = 0;
             curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code);
             CHIAKI_LOGE(log, "chiaki_holepunch_list_devices: Fetching device list from %s failed with HTTP code %ld", url, http_code);
-            err = CHIAKI_ERR_HTTP_NONOK;
+            err = chiaki_psn_device_list_http_error(http_code);
         } else {
             CHIAKI_LOGE(log, "chiaki_holepunch_list_devices: Fetching device list from %s failed with CURL error %s", url, curl_easy_strerror(res));
             err = CHIAKI_ERR_NETWORK;
@@ -540,7 +541,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_holepunch_list_devices(
     if (http_code != 200)
     {
         CHIAKI_LOGE(log, "chiaki_holepunch_list_devices: Fetching device list from %s failed with HTTP code %ld", url, http_code);
-        err = CHIAKI_ERR_HTTP_NONOK;
+        err = chiaki_psn_device_list_http_error(http_code);
         goto cleanup;
     }
     json_tokener *tok = json_tokener_new();

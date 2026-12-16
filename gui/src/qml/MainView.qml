@@ -126,6 +126,7 @@ Pane {
                 text: "Refresh PSN Hosts"
                 icon.source: "qrc:/icons/r1.svg"
                 focusPolicy: Qt.NoFocus
+                enabled: !Chiaki.psnBusy
                 onClicked: Chiaki.refreshPsnToken();
                 Material.roundedScale: Material.SmallScale
                 visible: Chiaki.settings.psnAuthToken
@@ -176,11 +177,37 @@ Pane {
         }
     }
 
+    RowLayout {
+        id: psnNotice
+        anchors { top: toolBar.bottom; left: parent.left; right: parent.right; leftMargin: 18; rightMargin: 18 }
+        visible: !!Chiaki.psnStatus && !Chiaki.autoConnect
+        Label {
+            Layout.fillWidth: true
+            text: Chiaki.psnStatus
+            wrapMode: Text.WordWrap
+        }
+        Button {
+            visible: Chiaki.psnCanCancel
+            text: qsTr("Cancel")
+            onClicked: Chiaki.psnCancel(false)
+        }
+        Button {
+            visible: !Chiaki.psnBusy && !Chiaki.psnNeedsLogin
+            text: Chiaki.psnCanReconnect ? qsTr("Reconnect") : qsTr("Retry")
+            onClicked: Chiaki.retryPsn()
+        }
+        Button {
+            visible: !Chiaki.psnBusy
+            text: qsTr("Sign in")
+            onClicked: root.showPSNTokenDialog(false, Chiaki.psnNeedsLogin)
+        }
+    }
+
     ListView {
         id: hostsView
         keyNavigationWraps: true
         anchors {
-            top: toolBar.bottom
+            top: psnNotice.visible ? psnNotice.bottom : toolBar.bottom
             left: parent.left
             right: parent.right
             bottom: parent.bottom

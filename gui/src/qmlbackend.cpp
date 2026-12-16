@@ -283,7 +283,6 @@ static bool frame_can_use_direct_render(const AVFrame *frame, bool use_opengl_re
 }
 
 #define PSN_DEVICES_TRIES 2
-#define MAX_PSN_RECONNECT_TRIES 6
 #define PSN_INTERNET_WAIT_SECONDS 5
 #define WAKEUP_PSN_IGNORE_SECONDS 10
 #define WAKEUP_WAIT_SECONDS 25
@@ -419,53 +418,30 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     auto_connect_nickname = settings->GetAutoConnectHost().GetServerNickname();
     psn_auto_connect_timer = new QTimer(this);
     psn_auto_connect_timer->setSingleShot(true);
-    psn_reconnect_tries = 0;
     psn_reconnect_timer = new QTimer(this);
     wakeup_start_timer = new QTimer(this);
     wakeup_start_timer->setSingleShot(true);
     wakeup_resend_timer = new QTimer(this);
     wakeup_resend_timer->setInterval(WAKEUP_RESEND_MS);
-    if(autoConnect() && !auto_connect_nickname.isEmpty())
-    {
-        connect(psn_auto_connect_timer, &QTimer::timeout, this, &QmlBackend::tryPsnAutoConnect);
+    connect(psn_auto_connect_timer, &QTimer::timeout, this, &QmlBackend::tryPsnAutoConnect);
+    if (autoConnect())
         psn_auto_connect_timer->start(PSN_INTERNET_WAIT_SECONDS * 1000);
-    }
-    connect(psn_reconnect_timer, &QTimer::timeout, this, [this]{
-        QString refresh = this->settings->GetPsnRefreshToken();
-        if(refresh.isEmpty())
-        {
-            qCWarning(chiakiGui) << "No refresh token found, can't refresh PSN token to use PSN remote connection";
-            psn_reconnect_tries = 0;
-            resume_session = false;
-            psn_reconnect_timer->stop();
-            setConnectState(PsnConnectState::ConnectFailed);
+    psn_reconnect_timer->setSingleShot(true);
+    connect(psn_reconnect_timer, &QTimer::timeout, this, &QmlBackend::beginWakeAttempt);
+    psn_deadline.setSingleShot(true);
+    psn_deadline.setTimerType(Qt::PreciseTimer);
+    connect(&psn_deadline, &QTimer::timeout, this, [this] {
+        if (!session || session_info.duid.isEmpty())
             return;
+        psn_timed_out = true;
+        psnCancel(false);
+    });
+    connect(window, &QmlMainWindow::hasVideoChanged, this, [this] {
+        if (session && this->window->hasVideo() && !session_info.duid.isEmpty() && !psn_cancelled) {
+            psn_deadline.stop();
+            psn_wake.cancel();
+            setPsnStatus();
         }
-        PSNToken *psnToken = new PSNToken(this->settings, this);
-        connect(psnToken, &PSNToken::PSNTokenError, this, [this](const QString &error) {
-            qCWarning(chiakiGui) << "Internet is currently down...waiting 5 seconds" << error;
-            psn_reconnect_tries++;
-            if(psn_reconnect_tries < MAX_PSN_RECONNECT_TRIES)
-                return;
-            else
-            {
-                resume_session = false;
-                psn_reconnect_tries = 0;
-                psn_reconnect_timer->stop();
-                setConnectState(PsnConnectState::ConnectFailed);
-            }
-        });
-        connect(psnToken, &PSNToken::UnauthorizedError, this, &QmlBackend::psnCredsExpired);
-        connect(psnToken, &PSNToken::PSNTokenSuccess, this, [this]() {
-            qCWarning(chiakiGui) << "PSN Remote Connection Tokens Refreshed. Internet is back up";
-            resume_session = false;
-            psn_reconnect_tries = 0;
-            psn_reconnect_timer->stop();
-            createSession(session_info);
-        });
-        connect(psnToken, &PSNToken::Finished, psnToken, &QObject::deleteLater);
-        QString refresh_token = this->settings->GetPsnRefreshToken();
-        psnToken->RefreshPsnToken(std::move(refresh_token));
     });
     connect(wakeup_start_timer, &QTimer::timeout, this, [this]
     {
@@ -574,6 +550,11 @@ bool QmlBackend::prepareFrameForPresentation(ChiakiFfmpegFrame &frame, bool use_
 
 QmlBackend::~QmlBackend()
 {
+    cancelPsnRequests();
+    if (session && psn_worker_active)
+        session->CancelPsnConnection(true);
+    psn_connection_thread.quit();
+    psn_connection_thread.wait();
     teardownSession();
 #ifdef CHIAKI_HAVE_WEBENGINE
     if(request_interceptor)
@@ -582,12 +563,11 @@ QmlBackend::~QmlBackend()
     frame_thread->quit();
     frame_thread->wait();
     frame_thread->parent()->deleteLater();
-    psn_connection_thread.quit();
-    psn_connection_thread.wait();
 }
 
 void QmlBackend::teardownSession()
 {
+    psn_deadline.stop();
     if (!session)
         return;
 
@@ -673,13 +653,14 @@ void QmlBackend::updateAudioVolume()
 void QmlBackend::goToSleep()
 {
     qCInfo(chiakiGui) << "About to sleep";
-    if (session) {
+    if (session && !psn_cancelled) {
         if (this->settings->GetSuspendAction() == SuspendAction::Sleep)
             session->GoToBed();
-        session->Stop();
-        if(!session_info.duid.isEmpty())
+        if (!session_info.duid.isEmpty())
             psnCancel(true);
-        resume_session = true;
+        else
+            session->Stop();
+        resume_session = settings == session_info.settings && !session_info.auto_regist;
     }
 }
 void QmlBackend::resumeFromSleep()
@@ -692,7 +673,7 @@ void QmlBackend::resumeFromSleep()
     }
     windows_wake_sleep->setWakeState(WindowsWakeState::Awake);
 #endif
-    if (resume_session) {
+    if (resume_session && session_info.settings == settings) {
         qCInfo(chiakiGui) << "Resuming session...";
         resume_session = false;
         if(session_info.duid.isEmpty())
@@ -714,8 +695,10 @@ void QmlBackend::resumeFromSleep()
         }
         else
         {
-            emit showPsnView();
+            psn_wake.start();
+            setPsnStatus(tr("Waiting for the network after wake…"), true);
             setConnectState(PsnConnectState::WaitingForInternet);
+            emit showPsnView();
             psn_reconnect_timer->start(PSN_INTERNET_WAIT_SECONDS * 1000);
         }
     }
@@ -728,6 +711,11 @@ QList<QmlController*> QmlBackend::qmlControllers() const
 
 void QmlBackend::profileChanged()
 {
+    cancelPsnRequests();
+    psn_auto_connect_timer->stop();
+    if (session && !session_info.duid.isEmpty() && !session->IsConnected())
+        psnCancel(false);
+    setPsnStatus();
     if (!session)
         frame_diagnostics.reset();
     QString profile = settings->GetCurrentProfile();
@@ -754,57 +742,8 @@ void QmlBackend::profileChanged()
 
     auto_connect_mac = settings->GetAutoConnectHost().GetServerMAC();
     auto_connect_nickname = settings->GetAutoConnectHost().GetServerNickname();
-    psn_reconnect_timer->deleteLater();
-    psn_auto_connect_timer->stop();
-    psn_auto_connect_timer->deleteLater();
-    psn_auto_connect_timer = new QTimer(this);
-    psn_auto_connect_timer->setSingleShot(true);
-    psn_reconnect_tries = 0;
-    psn_reconnect_timer = new QTimer(this);
-    if(autoConnect() && !auto_connect_nickname.isEmpty())
-    {
-        connect(psn_auto_connect_timer, &QTimer::timeout, this, &QmlBackend::tryPsnAutoConnect);
+    if (!session && autoConnect())
         psn_auto_connect_timer->start(PSN_INTERNET_WAIT_SECONDS * 1000);
-    }
-    connect(psn_reconnect_timer, &QTimer::timeout, this, [this]{
-        QString refresh = this->settings->GetPsnRefreshToken();
-        if(refresh.isEmpty())
-        {
-            qCWarning(chiakiGui) << "No refresh token found, can't refresh PSN token to use PSN remote connection";
-            psn_reconnect_tries = 0;
-            resume_session = false;
-            psn_reconnect_timer->stop();
-            setConnectState(PsnConnectState::ConnectFailed);
-            return;
-        }
-        PSNToken *psnToken = new PSNToken(this->settings, this);
-        connect(psnToken, &PSNToken::PSNTokenError, this, [this](const QString &error) {
-            qCWarning(chiakiGui) << "Internet is currently down...waiting 5 seconds" << error;
-            psn_reconnect_tries++;
-            if(psn_reconnect_tries < MAX_PSN_RECONNECT_TRIES)
-                return;
-            else
-            {
-                resume_session = false;
-                psn_reconnect_tries = 0;
-                psn_reconnect_timer->stop();
-                setConnectState(PsnConnectState::ConnectFailed);
-            }
-        });
-        connect(psnToken, &PSNToken::UnauthorizedError, this, &QmlBackend::psnCredsExpired);
-        connect(psnToken, &PSNToken::PSNTokenSuccess, this, []() {
-            qCWarning(chiakiGui) << "PSN Remote Connection Tokens Refreshed. Internet is back up";
-        });
-        connect(psnToken, &PSNToken::PSNTokenSuccess, this, [this]() {
-            resume_session = false;
-            psn_reconnect_tries = 0;
-            psn_reconnect_timer->stop();
-            createSession(session_info);
-        });
-        connect(psnToken, &PSNToken::Finished, psnToken, &QObject::deleteLater);
-        QString refresh_token = this->settings->GetPsnRefreshToken();
-        psnToken->RefreshPsnToken(std::move(refresh_token));
-    });
     sleep_inhibit->deleteLater();
     sleep_inhibit = new SystemdInhibit(QGuiApplication::applicationName(), tr("Remote Play session"), "sleep", "delay", this);
     connect(sleep_inhibit, &SystemdInhibit::sleep, this, &QmlBackend::goToSleep);
@@ -989,33 +928,50 @@ bool QmlBackend::autoConnect() const
 
 void QmlBackend::psnCancel(bool stop_thread)
 {
-    session->CancelPsnConnection(stop_thread);
+    resume_session = false;
+    psn_wake.cancel();
+    psn_reconnect_timer->stop();
+    pending_psn.reset();
+    psn_retry = false;
+    psn_deadline.stop();
+    if (!session || session_info.duid.isEmpty()) {
+        setPsnStatus();
+        return;
+    }
+    psn_cancelled = true;
+    setPsnStatus(psn_timed_out ? tr("Connection timed out. Closing…") : tr("Disconnecting…"), true);
+    if (!psn_worker_active)
+        session->Stop();
+    if (psn_worker_active || !session->IsConnected() || stop_thread)
+        session->CancelPsnConnection(stop_thread);
 }
 
 void QmlBackend::checkPsnConnection(const ChiakiErrorCode &err)
 {
-    switch(err)
-    {
-        case CHIAKI_ERR_SUCCESS:
-            setConnectState(PsnConnectState::LinkingConsole);
-            psnSessionStart();
-            break;
-        case CHIAKI_ERR_HOST_DOWN:
-            setConnectState(PsnConnectState::ConnectFailedStart);
-            teardownSession();
-            setDiscoveryEnabled(true);
-            break;
-        case CHIAKI_ERR_HOST_UNREACH:
-            setConnectState(PsnConnectState::ConnectFailedConsoleUnreachable);
-            teardownSession();
-            setDiscoveryEnabled(true);
-            break;
-        default:
-            setConnectState(PsnConnectState::ConnectFailed);
-            teardownSession();
-            setDiscoveryEnabled(true);
-            break;
+    if (!psn_worker_active || !session)
+        return;
+    psn_worker_active = false;
+    if (!psn_cancelled && err == CHIAKI_ERR_SUCCESS && settings == session_info.settings) {
+        setConnectState(PsnConnectState::LinkingConsole);
+        psn_deadline.start(PsnRecovery::firstVideoTimeoutMs);
+        setPsnStatus(tr("Console reached. Waiting for video…"), true);
+        psnSessionStart();
+        return;
     }
+    // Keep the worker's StreamSession alive until its final callback.
+    teardownSession();
+    setDiscoveryEnabled(true);
+    if (psn_cancelled && !psn_timed_out) {
+        if (!psn_wake.active && settings == session_info.settings)
+            setPsnStatus();
+        emit sessionChanged(nullptr);
+        return;
+    }
+    setConnectState(PsnConnectState::ConnectFailed);
+    failPsnRequest(psn_timed_out ? tr("The console did not respond in time.")
+            : err == CHIAKI_ERR_HOST_DOWN ? tr("PSN could not wake the console. Check its power and network status.")
+            : err == CHIAKI_ERR_HOST_UNREACH ? tr("PSN found the console but the network path failed. Try another network.")
+            : tr("The PSN connection failed. Check your connection and try again."));
 }
 
 void QmlBackend::psnSessionStart()
@@ -1041,7 +997,10 @@ void QmlBackend::startSession(bool emit_session_changed)
         }
         teardownSession();
         emit sessionChanged(nullptr);
-        emit error(tr("Stream failed"), tr("Failed to start Stream Session: %1").arg(e.what()));
+        if (!session_info.duid.isEmpty())
+            failPsnRequest(tr("The PSN session could not start."));
+        else
+            emit error(tr("Stream failed"), tr("Failed to start Stream Session: %1").arg(e.what()));
         return;
     }
 
@@ -1069,11 +1028,17 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         qCWarning(chiakiGui) << "Ignoring a connection request from an inactive profile";
         return;
     }
-    // PSN resume can reuse the previous connection after settings changed.
-    if (&connect_info == &session_info)
-        session_info.ReloadInputAndDiagnostics();
-    else
-        session_info = connect_info;
+    if (connect_info.duid.isEmpty()) {
+        pending_psn.reset();
+        psn_wake.cancel();
+        psn_reconnect_timer->stop();
+        setPsnStatus();
+    }
+    psn_cancelled = false;
+    psn_timed_out = false;
+    psn_retry = false;
+    session_info = connect_info;
+    session_info.ReloadInputAndDiagnostics();
     window->setStreamMaxFPS(connect_info.video_profile.max_fps);
     disable_zero_copy.storeRelaxed(!settings->GetUseZeroCopy());
     {
@@ -1220,7 +1185,10 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
     try {
         session = new StreamSession(session_info, this);
     } catch (const Exception &e) {
-        emit error(tr("Stream failed"), tr("Failed to initialize Stream Session: %1").arg(e.what()));
+        if (!connect_info.duid.isEmpty())
+            failPsnRequest(tr("Could not initialize Remote Play. Check the connection and decoder settings."));
+        else
+            emit error(tr("Stream failed"), tr("Failed to initialize Stream Session: %1").arg(e.what()));
         return;
     }
 
@@ -1296,7 +1264,10 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         if (session != session_for_connections)
             return;
 
-        if (chiaki_quit_reason_is_error(reason)) {
+        const bool remote = !session_info.duid.isEmpty();
+        const bool remote_error = remote && settings == session_info.settings &&
+                (psn_timed_out || (!psn_cancelled && chiaki_quit_reason_is_error(reason)));
+        if (!remote && chiaki_quit_reason_is_error(reason)) {
             QString m = tr("Chiaki Session has quit") + ":\n" + chiaki_quit_reason_string(reason);
             if (!reason_str.isEmpty())
                 m += "\n" + tr("Reason") + ": \"" + reason_str + "\"";
@@ -1314,6 +1285,20 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         }
 
         teardownSession();
+        if (remote_error) {
+            const bool verification = reason == CHIAKI_QUIT_REASON_PSN_REGIST_FAILED;
+            if (verification) {
+                psn_wake.cancel();
+                psn_hosts.remove(session_info.duid);
+                emit hostsChanged();
+            }
+            failPsnRequest(psn_timed_out ? tr("Timed out waiting for the first video frame.")
+                    : verification ? tr("Console verification failed. Check the signed-in account and refresh PSN hosts.")
+                    : tr("The PSN stream ended unexpectedly. Check the network before reconnecting."),
+                    false, !verification);
+        } else if (remote && !psn_wake.active && settings == session_info.settings) {
+            setPsnStatus();
+        }
         emit sessionChanged(session);
 
         sleep_inhibit->release();
@@ -1327,14 +1312,20 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
 #endif
     });
 
-    connect(session, &StreamSession::LoginPINRequested, this, [this, connect_info](bool incorrect) {
+    connect(session, &StreamSession::LoginPINRequested, this, [this, connect_info, session_for_connections](bool incorrect) {
+        if (session != session_for_connections || psn_cancelled)
+            return;
         if (!connect_info.initial_login_pin.isEmpty() && incorrect == false)
             session->SetLoginPIN(connect_info.initial_login_pin);
-        else
+        else {
+            psn_deadline.stop();
             emit sessionPinDialogRequested();
+        }
     });
 
-    connect(session, &StreamSession::DataHolepunchProgress, this, [this](bool finished) {
+    connect(session, &StreamSession::DataHolepunchProgress, this, [this, session_for_connections](bool finished) {
+        if (session != session_for_connections || psn_cancelled)
+            return;
         if(finished)
         {
             setConnectState(PsnConnectState::DataConnectionFinished);
@@ -1343,16 +1334,26 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
             setConnectState(PsnConnectState::DataConnectionStart);
     });
 
-    connect(session, &StreamSession::NicknameReceived, this, &QmlBackend::checkNickname);
-
-    connect(session, &StreamSession::AutoRegistSucceeded, this, &QmlBackend::finishAutoRegister);
+    connect(session, &StreamSession::NicknameReceived, this, [this, session_for_connections](const QString &nickname) {
+        if (session == session_for_connections && !psn_cancelled && settings == session_info.settings)
+            checkNickname(nickname);
+    });
+    connect(session, &StreamSession::AutoRegistSucceeded, this, [this, session_for_connections](const ChiakiRegisteredHost &host) {
+        if (session == session_for_connections && !psn_cancelled && settings == session_info.settings)
+            finishAutoRegister(host);
+    });
 
     connect(session, &StreamSession::ConnectedChanged, this, [this, session_for_connections]() {
         if (session != session_for_connections)
             return;
 
-        if (session_for_connections->IsConnected())
+        if (session_for_connections->IsConnected() && !psn_cancelled)
         {
+            if (!session_info.duid.isEmpty() && (int(session_info.audio_video_disabled) & 0x02)) {
+                psn_deadline.stop();
+                psn_wake.cancel();
+                setPsnStatus();
+            }
             setDiscoveryEnabled(false);
             // The session requires the console's actual MAC to match before streaming.
             if (session_info.expected_server_mac.GetValue() && settings == session_info.settings
@@ -1385,12 +1386,15 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
     else
     {
         setDiscoveryEnabled(false);
+        psn_worker_active = true;
+        psn_deadline.start(PsnRecovery::connectTimeoutMs);
+        setPsnStatus(connect_info.auto_regist ? tr("Registering with PSN…") : tr("Connecting to the console through PSN…"), true);
         emit showPsnView();
         if(session_info.auto_regist)
             setConnectState(PsnConnectState::RegisteringConsole);
         else
             setConnectState(PsnConnectState::InitiatingConnection);
-            emit psnConnect(session, session_info.duid, chiaki_target_is_ps5(session_info.target));
+        emit psnConnect(session, session_info.duid, chiaki_target_is_ps5(session_info.target));
     }
 }
 
@@ -1414,8 +1418,12 @@ bool QmlBackend::closeRequested()
         }
     }
 
-    if (stop)
-        session->Stop();
+    if (stop) {
+        if (!session_info.duid.isEmpty())
+            psnCancel(false);
+        else
+            session->Stop();
+    }
 
     return false;
 }
@@ -1439,7 +1447,7 @@ void QmlBackend::wakeUpHost(int index, QString nickname)
     if (!nickname.isEmpty())
     {
         waking_sleeping_nicknames.append(nickname);
-        QTimer::singleShot(WAKEUP_PSN_IGNORE_SECONDS * 1000, [this, nickname]{
+        QTimer::singleShot(WAKEUP_PSN_IGNORE_SECONDS * 1000, this, [this, nickname]{
             waking_sleeping_nicknames.removeOne(nickname);
             emit hostsChanged();
         });
@@ -1589,32 +1597,7 @@ void QmlBackend::autoRegister()
             false,
             false);
 
-    QString expiry_s = settings->GetPsnAuthTokenExpiry();
-    QString refresh = settings->GetPsnRefreshToken();
-    if(expiry_s.isEmpty() || refresh.isEmpty())
-        return;
-    QDateTime expiry = QDateTime::fromString(expiry_s, settings->GetTimeFormat());
-    // give 1 minute buffer
-    QDateTime now = QDateTime::currentDateTime().addSecs(60);
-    if(now.secsTo(expiry) < 1)
-    {
-        PSNToken *psnToken = new PSNToken(settings, this);
-        connect(psnToken, &PSNToken::PSNTokenError, this, [this](const QString &error) {
-            qCWarning(chiakiGui) << "Could not refresh token. Automatic PSN Connection Unavailable!" << error;
-        });
-        connect(psnToken, &PSNToken::UnauthorizedError, this, &QmlBackend::psnCredsExpired);
-        connect(psnToken, &PSNToken::PSNTokenSuccess, this, []() {
-            qCWarning(chiakiGui) << "PSN Remote Connection Tokens Refreshed.";
-        });
-        connect(psnToken, &PSNToken::PSNTokenSuccess, this, [this, info]() {
-            createSession(info);
-        });
-        connect(psnToken, &PSNToken::Finished, psnToken, &QObject::deleteLater);
-        QString refresh_token = settings->GetPsnRefreshToken();
-        psnToken->RefreshPsnToken(std::move(refresh_token));
-    }
-    else
-        createSession(info);
+    requestPsnSession(info);
 }
 
 void QmlBackend::finishAutoRegister(const ChiakiRegisteredHost &host)
@@ -1673,6 +1656,8 @@ void QmlBackend::setWebEngineHints(QQuickWebEngineProfile *profile)
 
 void QmlBackend::connectToHost(int index, QString nickname)
 {
+    if (session || pending_psn || psn_wake.active || psn_login)
+        return;
     window->setWindowAdjustable(false);
     auto server = displayServerAt(index);
     if (!server.valid)
@@ -1701,7 +1686,7 @@ void QmlBackend::connectToHost(int index, QString nickname)
             return;
         }
         waking_sleeping_nicknames.append(nickname);
-        QTimer::singleShot(WAKEUP_PSN_IGNORE_SECONDS * 1000, [this, nickname]{
+        QTimer::singleShot(WAKEUP_PSN_IGNORE_SECONDS * 1000, this, [this, nickname]{
             waking_sleeping_nicknames.removeOne(nickname);
             emit hostsChanged();
         });
@@ -1766,32 +1751,7 @@ void QmlBackend::connectToHost(int index, QString nickname)
                 stretch);
 
         info.expected_server_mac = server.psn_host.GetExpectedMAC();
-        QString expiry_s = settings->GetPsnAuthTokenExpiry();
-        QString refresh = settings->GetPsnRefreshToken();
-        if(expiry_s.isEmpty() || refresh.isEmpty())
-            return;
-        QDateTime expiry = QDateTime::fromString(expiry_s, settings->GetTimeFormat());
-        // give 1 minute buffer
-        QDateTime now = QDateTime::currentDateTime().addSecs(60);
-        if(now.secsTo(expiry) < 1)
-        {
-            PSNToken *psnToken = new PSNToken(settings, this);
-            connect(psnToken, &PSNToken::PSNTokenError, this, [this](const QString &error) {
-                qCWarning(chiakiGui) << "Could not refresh token. Automatic PSN Connection Unavailable!" << error;
-            });
-            connect(psnToken, &PSNToken::UnauthorizedError, this, &QmlBackend::psnCredsExpired);
-            connect(psnToken, &PSNToken::PSNTokenSuccess, this, []() {
-                qCWarning(chiakiGui) << "PSN Remote Connection Tokens Refreshed.";
-            });
-            connect(psnToken, &PSNToken::PSNTokenSuccess, this, [this, info]() {
-                createSession(info);
-            });
-                connect(psnToken, &PSNToken::Finished, psnToken, &QObject::deleteLater);
-            QString refresh_token = settings->GetPsnRefreshToken();
-            psnToken->RefreshPsnToken(std::move(refresh_token));
-        }
-        else
-            createSession(info);
+        requestPsnSession(info);
     }
 }
 
@@ -1803,7 +1763,7 @@ void QmlBackend::stopSession(bool sleep)
     if (!session_info.nickname.isEmpty())
     {
         waking_sleeping_nicknames.append(session_info.nickname);
-        QTimer::singleShot(WAKEUP_PSN_IGNORE_SECONDS * 1000, [this]{
+        QTimer::singleShot(WAKEUP_PSN_IGNORE_SECONDS * 1000, this, [this]{
             waking_sleeping_nicknames.removeOne(session_info.nickname);
             emit hostsChanged();
         });
@@ -1812,7 +1772,10 @@ void QmlBackend::stopSession(bool sleep)
     if (sleep)
         session->GoToBed();
 
-    session->Stop();
+    if (!session_info.duid.isEmpty())
+        psnCancel(false);
+    else
+        session->Stop();
 }
 
 void QmlBackend::sessionGoHome()
@@ -1826,8 +1789,11 @@ void QmlBackend::sessionGoHome()
 void QmlBackend::enterPin(const QString &pin)
 {
     qCInfo(chiakiGui) << "Set login pin";
-    if (session)
+    if (session) {
+        if (!session_info.duid.isEmpty() && !window->hasVideo())
+            psn_deadline.start(PsnRecovery::firstVideoTimeoutMs);
         session->SetLoginPIN(pin);
+    }
 }
 
 QUrl QmlBackend::psnLoginUrl() const
@@ -1846,7 +1812,7 @@ bool QmlBackend::handlePsnLoginRedirect(const QUrl &url)
         return false;
     }
 
-    const QString code = QUrlQuery(url).queryItemValue("code");
+    const QString code = QUrlQuery(url).queryItemValue("code", QUrl::FullyDecoded);
     if (code.isEmpty()) {
         qCWarning(chiakiGui) << "Invalid code from redirect url";
         emit psnLoginAccountIdError("Redirect URL invalid");
@@ -1856,19 +1822,19 @@ bool QmlBackend::handlePsnLoginRedirect(const QUrl &url)
     connect(psnId, &PSNAccountID::AccountIDResponse, this, [this, psnId](const QString &accountId) {
         emit psnLoginAccountIdDone(accountId);
     });
-    connect(psnId, &PSNAccountID::AccountIDResponse, this, &QmlBackend::updatePsnHosts);
-    connect(psnId, &PSNAccountID::AccountIDError, [this](const QString &error) {
-        qCWarning(chiakiGui) << "Could not retrieve psn token or account Id!" << error;
-        emit psnLoginAccountIdError(error);
+    watchLogin(psnId);
+    connect(psnId, &PSNAccountID::AccountIDError, this, [this] {
+        emit psnLoginAccountIdError(tr("PSN sign-in failed. Please try again."));
     });
-    connect(psnId, &PSNAccountID::Finished, psnId, &QObject::deleteLater);
     psnId->GetPsnAccountId(code);
-    emit psnTokenChanged();
     return true;
 }
 
 void QmlBackend::stopAutoConnect()
 {
+    pending_psn.reset();
+    psn_wake.cancel();
+    psn_reconnect_timer->stop();
     psn_auto_connect_timer->stop();
     auto_connect_mac = {};
     if(!wakeup_nickname.isEmpty())
@@ -2482,7 +2448,7 @@ void QmlBackend::updateDiscoveryHosts()
                 QString nickname = host.host_name;
                 wakeup_nickname = nickname;
                 waking_sleeping_nicknames.append(nickname);
-                QTimer::singleShot(WAKEUP_PSN_IGNORE_SECONDS * 1000, [this, nickname]{
+                QTimer::singleShot(WAKEUP_PSN_IGNORE_SECONDS * 1000, this, [this, nickname]{
                     waking_sleeping_nicknames.removeOne(nickname);
                     emit hostsChanged();
                 });
@@ -2490,7 +2456,7 @@ void QmlBackend::updateDiscoveryHosts()
             }
         }
     }
-    if (autoConnect()) {
+    if (autoConnect() && !session && !pending_psn && !psn_login) {
         const int hosts_count = discovery_manager.GetHosts().count();
         for (int i = 0; i < hosts_count; ++i) {
             if (discovery_manager.GetHosts().at(i).GetHostMAC() != auto_connect_mac)
@@ -2672,7 +2638,7 @@ void QmlBackend::initPsnAuth(const QUrl &url, const QJSValue &callback)
             cb.call({QString("[E] Invalid URL: Please make sure you have copy and pasted the URL correctly."), false, true});
         return;
     }
-    const QString code = QUrlQuery(url).queryItemValue("code");
+    const QString code = QUrlQuery(url).queryItemValue("code", QUrl::FullyDecoded);
     if (code.isEmpty())
     {
         if (cb.isCallable())
@@ -2680,7 +2646,7 @@ void QmlBackend::initPsnAuth(const QUrl &url, const QJSValue &callback)
         return;
     }
     PSNAccountID *psnId = new PSNAccountID(settings, this);
-    connect(psnId, &PSNAccountID::AccountIDResponse, this, &QmlBackend::updatePsnHosts);
+    watchLogin(psnId);
     connect(psnId, &PSNAccountID::AccountIDError, this, [cb](const QString &error) {
         if (cb.isCallable())
             cb.call({error, false, true});
@@ -2689,30 +2655,188 @@ void QmlBackend::initPsnAuth(const QUrl &url, const QJSValue &callback)
         if (cb.isCallable())
             cb.call({QString("[I] PSN Remote Connection Tokens Generated."), true, true});
     });
-    connect(psnId, &PSNAccountID::Finished, psnId, &QObject::deleteLater);
     psnId->GetPsnAccountId(code);
-    emit psnTokenChanged();
+}
+
+void QmlBackend::setPsnStatus(const QString &message, bool busy, bool signIn)
+{
+    psn_status = message;
+    psn_busy = busy;
+    psn_needs_login = signIn;
+    emit psnStatusChanged();
+}
+
+void QmlBackend::cancelPsnRequests()
+{
+    resume_session = false;
+    psn_retry = false;
+    psn_reconnect_timer->stop();
+    psn_wake.cancel();
+    pending_psn.reset();
+    psn_hosts_watcher = nullptr;
+    pending_psn_rename = {};
+    // A reply can already be queued when the profile changes. Drop write
+    // access immediately, before deferred QObject destruction.
+    const auto cancel = [this](auto *&request) {
+        if (!request)
+            return;
+        request->cancel();
+        request->disconnect(this);
+        request->deleteLater();
+        request = nullptr;
+    };
+    cancel(psn_refresh);
+    cancel(psn_login);
+}
+
+void QmlBackend::watchLogin(PSNAccountID *request)
+{
+    cancelPsnRequests();
+    psn_login = request;
+    setPsnStatus(tr("Checking PSN sign-in…"), true);
+    connect(request, &PSNAccountID::AccountIDResponse, this, [this] {
+        psn_hosts.clear();
+        psn_nickname_hosts.clear();
+        emit hostsChanged();
+        emit psnTokenChanged();
+        updatePsnHosts();
+    });
+    connect(request, &PSNAccountID::AccountIDError, this, [this] {
+        setPsnStatus(tr("PSN sign-in failed. Sign in again to continue."), false, true);
+    });
+    connect(request, &PSNAccountID::Finished, this, [this, request] {
+        if (request == psn_login)
+            psn_login = nullptr;
+        request->deleteLater();
+    });
+}
+
+bool QmlBackend::samePsnTarget(const StreamSessionConnectInfo &info) const
+{
+    if (!info.settings || info.duid.isEmpty())
+        return false;
+    return PsnRecovery::canRetry(info.settings == settings,
+        !info.psn_account_id.isEmpty() && info.psn_account_id == settings->GetPsnAccountId(),
+        info.auto_regist, !info.duid.isEmpty(), chiaki_target_is_ps5(info.target),
+        info.expected_server_mac.GetValue() && settings->GetRegisteredHostRegistered(info.expected_server_mac));
+}
+
+void QmlBackend::retryPsn()
+{
+    if (session || psn_busy)
+        return;
+    if (psn_retry && samePsnTarget(session_info))
+        requestPsnSession(session_info);
+    else {
+        psn_retry = false;
+        refreshPsnToken();
+    }
+}
+
+void QmlBackend::beginWakeAttempt()
+{
+    if (!psn_wake.begin())
+        return;
+    if (session || !samePsnTarget(session_info)) {
+        if (!session)
+            psn_wake.cancel();
+        failPsnRequest(tr("Could not resume the previous connection."), false, false);
+        return;
+    }
+    requestPsnSession(session_info);
+}
+
+void QmlBackend::failPsnRequest(const QString &message, bool signIn, bool reconnect)
+{
+    pending_psn.reset();
+    if (!signIn && psn_wake.retryable()) {
+        setPsnStatus(tr("Waiting for the network. Retry %1 of %2…")
+                .arg(psn_wake.attempts + 1).arg(PsnRecovery::Wake::maxAttempts), true);
+        psn_reconnect_timer->start(PSN_INTERNET_WAIT_SECONDS * 1000);
+        return;
+    }
+    psn_wake.cancel();
+    psn_reconnect_timer->stop();
+    psn_retry = reconnect && !signIn && !session && samePsnTarget(session_info);
+    setPsnStatus(message, false, signIn);
+}
+
+void QmlBackend::requestPsnSession(const StreamSessionConnectInfo &info)
+{
+    if (session || pending_psn || psn_login || info.settings != settings)
+        return;
+    if (info.psn_account_id.isEmpty()) {
+        failPsnRequest(tr("Sign in to PSN for remote play."), true);
+        return;
+    }
+    if (!info.auto_regist && !samePsnTarget(info)) {
+        failPsnRequest(tr("The selected console or account changed. Refresh PSN hosts."), false, false);
+        return;
+    }
+    psn_retry = false;
+    pending_psn = info;
+    psn_hosts_watcher = nullptr;
+    pending_psn_rename = {};
+    if (!psn_refresh)
+        refreshPsnToken();
+    else
+        emit psnStatusChanged();
+}
+
+void QmlBackend::continuePsnRequest(bool alreadyRenewed)
+{
+    if (!pending_psn) {
+        updatePsnHosts(alreadyRenewed);
+        return;
+    }
+    auto info = std::move(*pending_psn);
+    pending_psn.reset();
+    if (session || info.settings != settings)
+        return;
+    if (info.psn_account_id != settings->GetPsnAccountId() || (!info.auto_regist && !samePsnTarget(info))) {
+        psn_wake.cancel();
+        failPsnRequest(tr("The selected console or account changed. Refresh PSN hosts."), false, false);
+        return;
+    }
+    // Token rotation happens asynchronously, after the initial snapshot.
+    info.psn_token = settings->GetPsnAuthToken();
+    if (info.expected_server_mac.GetValue())
+        info.initial_login_pin = settings->GetRegisteredHost(info.expected_server_mac).GetConsolePin();
+    createSession(info);
 }
 
 void QmlBackend::refreshAuth()
 {
-    PSNToken *psnToken = new PSNToken(settings, this);
-    connect(psnToken, &PSNToken::PSNTokenError, this, [this](const QString &error) {
-        qCWarning(chiakiGui) << "Could not refresh token. Automatic PSN Connection Unavailable!" << error;
+    if (psn_refresh || psn_login)
+        return;
+    setPsnStatus(tr("Renewing the PSN session…"), true);
+    auto *request = new PSNToken(settings, this);
+    psn_refresh = request;
+    connect(request, &PSNToken::PSNTokenError, this, [this] {
+        if (!session)
+            failPsnRequest(tr("Could not renew the PSN session. Check the network and retry."), false, false);
     });
-    connect(psnToken, &PSNToken::UnauthorizedError, this, &QmlBackend::psnCredsExpired);
-    connect(psnToken, &PSNToken::PSNTokenSuccess, this, []() {
-        qCWarning(chiakiGui) << "PSN Remote Connection Tokens Refreshed.";
+    connect(request, &PSNToken::UnauthorizedError, this, [this] {
+        if (!session)
+            failPsnRequest(tr("PSN requires you to sign in again."), true);
     });
-    connect(psnToken, &PSNToken::PSNTokenSuccess, this, &QmlBackend::updatePsnHosts);
-    connect(psnToken, &PSNToken::Finished, psnToken, &QObject::deleteLater);
-    QString refresh_token = settings->GetPsnRefreshToken();
-    psnToken->RefreshPsnToken(std::move(refresh_token));
+    connect(request, &PSNToken::PSNTokenSuccess, this, [this] {
+        emit psnTokenChanged();
+        if (!session)
+            continuePsnRequest(true);
+    });
+    connect(request, &PSNToken::Finished, this, [this, request] {
+        if (request == psn_refresh)
+            psn_refresh = nullptr;
+        request->deleteLater();
+    });
+    request->RefreshPsnToken(settings->GetPsnRefreshToken());
 }
 
 void QmlBackend::tryPsnAutoConnect()
 {
-    if (!autoConnect() || session || psn_auto_connect_timer->isActive() || psn_hosts_watcher)
+    if (!autoConnect() || session || pending_psn || psn_refresh || psn_login || psn_needs_login
+        || psn_auto_connect_timer->isActive() || psn_hosts_watcher)
         return;
 
     // Use the visible index, since LAN discovery can hide a PSN host.
@@ -2724,25 +2848,29 @@ void QmlBackend::tryPsnAutoConnect()
             && host.value("name").toString() == auto_connect_nickname)
         {
             const auto psn = psn_hosts.value(host.value("duid").toString());
-            if (!psn.IsPS5() || psn.GetExpectedMAC() == auto_connect_mac)
+            if (!psn.IsPS5() || (psn_status.isEmpty() && psn.GetExpectedMAC() == auto_connect_mac)) {
                 connectToHost(i);
-            return;
+                return;
+            }
         }
     }
-    qCWarning(chiakiGui) << "No matching PSN host for auto-connect";
+    if (psn_status.isEmpty())
+        setPsnStatus(tr("The saved console was not found. Refresh or select another console."));
 }
 
-void QmlBackend::updatePsnHosts()
+void QmlBackend::updatePsnHosts(bool alreadyRenewed)
 {
     const QString token = settings->GetPsnAuthToken();
     if (psn_hosts_watcher || token.isEmpty())
         return;
 
+    if (!session)
+        setPsnStatus(tr("Looking for consoles on PSN…"), true);
     pending_psn_rename = {};
     // Only the GUI thread may read Settings or publish the host maps.
     auto *watcher = new QFutureWatcher<PsnDiscovery>(this);
     psn_hosts_watcher = watcher;
-    connect(watcher, &QFutureWatcher<PsnDiscovery>::finished, this, [this, watcher, token] {
+    connect(watcher, &QFutureWatcher<PsnDiscovery>::finished, this, [this, watcher, token, alreadyRenewed] {
         watcher->deleteLater();
         if (watcher != psn_hosts_watcher)
             return;
@@ -2752,10 +2880,25 @@ void QmlBackend::updatePsnHosts()
             psn_hosts.clear();
             psn_nickname_hosts.clear();
             emit hostsChanged();
-            updatePsnHosts();
+            if (!session)
+                refreshPsnToken();
             return;
         }
-        applyPsnHosts(watcher->result());
+        const auto result = watcher->result();
+        // A preflight refresh due to expiry consumes the same one-renewal
+        // allowance as a rejected access token. Never renew on a 403 or 429.
+        const bool canRenew = !session && !settings->GetPsnRefreshToken().isEmpty();
+        switch (PsnRecovery::listAction(result.error, alreadyRenewed, canRenew)) {
+        case PsnRecovery::ListAction::Renew:
+            refreshAuth();
+            return;
+        case PsnRecovery::ListAction::SignIn:
+            setPsnStatus(tr("PSN did not accept this session. Sign in again to refresh consoles."), false, true);
+            return;
+        case PsnRecovery::ListAction::Publish:
+            applyPsnHosts(result);
+            return;
+        }
     });
     watcher->setFuture(QtConcurrent::run(&QmlBackend::updatePsnHostsThread, token, settings->GetLogLevelMask()));
 }
@@ -2770,8 +2913,10 @@ QmlBackend::PsnDiscovery QmlBackend::updatePsnHostsThread(const QString &token, 
         ChiakiHolepunchDeviceInfo *devices = nullptr;
         result.error = chiaki_holepunch_list_devices(token.toUtf8().constData(),
             CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS5, &devices, &result.device_count, &log);
-        if (result.error != CHIAKI_ERR_SUCCESS)
+        if (PsnRecovery::retryTransport(result.error))
             continue;
+        if (result.error != CHIAKI_ERR_SUCCESS)
+            break;
         for (size_t j = 0; j < result.device_count; ++j)
         {
             const auto &device = devices[j];
@@ -2797,7 +2942,9 @@ void QmlBackend::applyPsnHosts(const PsnDiscovery &result)
     if (result.error != CHIAKI_ERR_SUCCESS)
     {
         // Preserve the last successful list and the independent PS4 fallback.
-        emit error(tr("PSN discovery failed"), tr("Could not retrieve PS5 consoles from PSN. Error code %1.").arg(int(result.error)));
+        setPsnStatus(result.error == CHIAKI_ERR_HTTP_NONOK
+            ? tr("PSN rejected the console list request. Retry or sign in again.")
+            : tr("Could not load consoles from PSN. Check your connection and retry."));
     }
     else
     {
@@ -2827,8 +2974,24 @@ void QmlBackend::applyPsnHosts(const PsnDiscovery &result)
         }
         qCInfo(chiakiGui) << "PSN discovery clients" << result.device_count << "enabled" << result.enabled.size()
                           << "matches" << psn_hosts.size();
-        if (!result.enabled.isEmpty() && !ps5s.isEmpty() && psn_hosts.isEmpty() && pending_psn_rename.GetDuid().isEmpty())
-            emit error(tr("PSN console not matched"), tr("Could not match the PS5 on PSN to a registered console."));
+        switch (PsnRecovery::discovery(!ps5s.isEmpty(), !psn_hosts.isEmpty(), result.device_count != 0,
+                                       !result.enabled.isEmpty(), !pending_psn_rename.GetDuid().isEmpty())) {
+        case PsnRecovery::Discovery::Ready:
+            setPsnStatus();
+            break;
+        case PsnRecovery::Discovery::Empty:
+            setPsnStatus(tr("PSN returned no PS5 consoles. Check the account or refresh."));
+            break;
+        case PsnRecovery::Discovery::Disabled:
+            setPsnStatus(tr("No PS5 reported Remote Play enabled on this account."));
+            break;
+        case PsnRecovery::Discovery::VerifyRename:
+            setPsnStatus(tr("A PS5 name changed. Confirm only if you recognize the console."));
+            break;
+        case PsnRecovery::Discovery::Mismatch:
+            setPsnStatus(tr("No safe match for the registered PS5. Check the signed-in account."));
+            break;
+        }
     }
 
     const QString duid = QString::fromLatin1(QByteArray(32, 'A').toHex());
@@ -2841,7 +3004,9 @@ void QmlBackend::applyPsnHosts(const PsnDiscovery &result)
 
     emit hostsChanged();
     // A slow request can finish after the initial LAN discovery timer.
-    tryPsnAutoConnect();
+    if (autoConnect() && (result.error == CHIAKI_ERR_SUCCESS
+            || !chiaki_target_is_ps5(settings->GetAutoConnectHost().GetTarget())))
+        tryPsnAutoConnect();
     if (pending_psn_rename.GetDuid().isEmpty() || session
         || (autoConnect() && pending_psn_rename.GetExpectedMAC() != auto_connect_mac))
         return;
@@ -2856,24 +3021,30 @@ void QmlBackend::confirmPsnRename(const QString &duid)
     if (duid.isEmpty() || duid != pending_psn_rename.GetDuid() || session
         || !settings->GetRegisteredHostRegistered(pending_psn_rename.GetExpectedMAC()))
         return;
+    if (settings->GetRegisteredHosts().size() != settings->GetPS4RegisteredHostsRegistered() + 1
+            || !settings->GetVerifiedPsnPair().isEmpty())
+        return;
     psn_hosts.insert(duid, pending_psn_rename);
     pending_psn_rename = {};
+    setPsnStatus();
     emit hostsChanged();
 }
 
 void QmlBackend::refreshPsnToken()
 {
-    QString expiry_s = settings->GetPsnAuthTokenExpiry();
-    QString refresh = settings->GetPsnRefreshToken();
-    if(expiry_s.isEmpty() || refresh.isEmpty())
+    if (psn_refresh || psn_login || psn_hosts_watcher || session || psn_reconnect_timer->isActive())
         return;
-    QDateTime expiry = QDateTime::fromString(expiry_s, settings->GetTimeFormat());
-    // give 1 minute buffer
-    QDateTime now = QDateTime::currentDateTime().addSecs(60);
-    if (now >= expiry)
+    psn_retry = false;
+    const auto auth = PsnRecovery::authorization(!settings->GetPsnAuthToken().isEmpty(),
+            !settings->GetPsnRefreshToken().isEmpty(), !settings->GetPsnAccountId().isEmpty(),
+            QDateTime::fromString(settings->GetPsnAuthTokenExpiry(), settings->GetTimeFormat()),
+            QDateTime::currentDateTime());
+    if (auth == PsnRecovery::Auth::SignIn)
+        failPsnRequest(tr("Sign in to PSN for remote play. Your console registration stays saved."), true);
+    else if (auth == PsnRecovery::Auth::Refresh)
         refreshAuth();
     else
-        updatePsnHosts();
+        continuePsnRequest(false);
 }
 
 void PsnConnectionWorker::ConnectPsnConnection(StreamSession *session, const QString &duid, const bool &ps5)

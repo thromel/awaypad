@@ -6,6 +6,8 @@
 #define PSNACCOUNTID_H
 
 #include "settings.h"
+#include <QPointer>
+#include "psncredentials.h"
 
 #include <ostream>
 #include <QNetworkReply>
@@ -32,44 +34,25 @@ public:
 
 
     void GetPsnAccountId(QString redirectCode);
+    void cancel() { settings.clear(); }
 
 
 signals:
     void AccountIDResponse(QString accountId);
-    void AccountIDError(const QString& url, const QString& error);
+    void AccountIDError(const QString& error);
     void Finished();
 
 private:
     QString basicAuthHeader;
-    Settings *settings = {};
+    QPointer<Settings> settings;
+    QString expectedRefresh;
 
-    static QByteArray to_bytes_little_endian(long long number, int num_bytes) {
-        QByteArray byte_array;
-        int n = 1;
-        if(*(char *)&n == 1) // little endian
-        {
-            for (int i = 0; i < num_bytes; i++)
-            {
-                char result = number & 0xFF;
-                byte_array.append(result);
-                number >>= 8;
-            }
-        }
-        else // big endian
-        {
-            for (int i = num_bytes - 1; i >= 0; i--)
-            {
-                char result = (number >> (8 * num_bytes)) & 0xFF;
-                byte_array.append(result);
-            }    
-        }
-        return byte_array;
-    }
+    PsnCredentials::Tokens pending;
 
 private slots:
     void handleAccessTokenResponse(const QString& url, const QJsonDocument& jsonDocument);
 
-    void handUserIDResponse(const QString& url, const QJsonDocument& jsonDocument);
+    void handleUserIDResponse(const QString& url, const QJsonDocument& jsonDocument);
 
     void handleErrorResponse(const QString& url, const QString& error, const QNetworkReply::NetworkError& err);
 };

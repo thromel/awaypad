@@ -206,6 +206,19 @@ Item {
             }
 
             Label {
+                anchors {
+                    bottom: spinner.top
+                    bottomMargin: 14
+                    horizontalCenter: spinner.horizontalCenter
+                }
+                visible: sessionLoading && !!Chiaki.psnStatus
+                text: Chiaki.psnStatus
+                width: Math.min(480, parent.width - 32)
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+            }
+
+            Label {
                 id: audioVideoDisabledTitleLabel
                 anchors {
                     bottom: spinner.top
@@ -507,6 +520,18 @@ Item {
                         else
                             root.showMainView();
                     }
+                    KeyNavigation.right: disconnectButton
+                    Keys.onReturnPressed: clicked()
+                    Keys.onEscapePressed: menuController.close()
+                }
+
+                ToolButton {
+                    id: disconnectButton
+                    Layout.rightMargin: 16
+                    text: qsTr("Disconnect")
+                    enabled: !!Chiaki.session
+                    onClicked: Chiaki.stopSession(false)
+                    KeyNavigation.left: closeButton
                     KeyNavigation.right: volumeSlider
                     Keys.onReturnPressed: clicked()
                     Keys.onEscapePressed: menuController.close()
@@ -528,7 +553,7 @@ Item {
                 stepSize: 1
                 value: Chiaki.settings.audioVolume
                 onMoved: Chiaki.settings.audioVolume = value
-                KeyNavigation.left: closeButton
+                KeyNavigation.left: disconnectButton
                 KeyNavigation.right: muteButton
                 Keys.onEscapePressed: menuController.close()
                 Label {

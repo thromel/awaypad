@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Layouts
 import QtQuick.Controls
 import QtQuick.Controls.Material
 
@@ -6,100 +7,59 @@ import org.streetpea.chiaking
 
 Rectangle {
     id: view
-    property bool allowClose: false
-    property bool textVisible: false
     color: "black"
+    property bool wakeFailed: false
 
-    function stop() {
-        if (!allowClose)
-            return;
+    function cancel() {
         Chiaki.stopAutoConnect();
         root.showMainView();
     }
 
-    function cancel() {
-        if(!allowClose)
-            return;
-        view.textVisible = false;
-        infoLabel.text = qsTr("Cancelling connection...");
-        failTimer.start();
-    }
-
     Keys.onEscapePressed: view.cancel()
-
-    Shortcut {
-        sequence: "Ctrl+Q"
-        onActivated: view.cancel()
-    }
-
+    Shortcut { sequence: "Ctrl+Q"; onActivated: view.cancel() }
     MouseArea {
         anchors.fill: parent
-        enabled: view.allowClose
         acceptedButtons: Qt.RightButton
         onClicked: view.cancel()
     }
 
-    Label {
-        id: infoLabel
+    ColumnLayout {
         anchors.centerIn: parent
-        opacity: view.allowClose ? 1.0 : 0.0
-        visible: opacity
-        text: qsTr("Waiting for console...")
-
-        Behavior on opacity { NumberAnimation { duration: 250 } }
-    }
-
-    Item {
-        anchors {
-            top: parent.verticalCenter
-            left: parent.left
-            right: parent.right
-            bottom: parent.bottom
-        }
-
+        width: Math.min(460, parent.width - 32)
+        spacing: 16
         BusyIndicator {
-            id: spinner
-            anchors.centerIn: parent
-            width: 70
-            height: width
-            running: view.visible
+            Layout.alignment: Qt.AlignHCenter
+            visible: !view.wakeFailed && (Chiaki.psnBusy || !Chiaki.psnStatus)
+            running: visible
         }
         Label {
-            id: closeMessageLabel
-            anchors {
-                topMargin: 30
-                top: spinner.bottom
-                horizontalCenter: spinner.horizontalCenter
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
+            text: view.wakeFailed ? qsTr("The console did not wake in time.")
+                : Chiaki.psnStatus || qsTr("Looking for your console…")
+        }
+        RowLayout {
+            Layout.alignment: Qt.AlignHCenter
+            Button {
+                visible: !view.wakeFailed && !Chiaki.psnBusy && !!Chiaki.psnStatus
+                text: Chiaki.psnNeedsLogin ? qsTr("Sign in") : qsTr("Retry")
+                onClicked: {
+                    if (Chiaki.psnNeedsLogin)
+                        root.showPSNTokenDialog(false, true);
+                    else
+                        Chiaki.retryPsn();
+                }
             }
-            opacity: textVisible ? 1.0: 0.0
-            visible: opacity
-            text: qsTr("Press %1 to cancel connection").arg(Chiaki.controllers.length ? (root.controllerButton("circle").includes("deck") ? "B" : "Circle") : "escape or right-click")
+            Button {
+                text: view.wakeFailed ? qsTr("Show consoles") : qsTr("Cancel")
+                onClicked: view.cancel()
+            }
         }
-    }
-
-    Timer {
-        interval: 1500
-        running: true
-        onTriggered: {
-            view.allowClose = true
-            view.textVisible = true
-        }
-    }
-
-    Timer {
-        id: failTimer
-        interval: 2000
-        running: false
-        onTriggered: view.stop();
     }
 
     Connections {
         target: Chiaki
-
-        function onWakeupStartFailed() {
-            view.textVisible = false;
-            infoLabel.text = qsTr("Timed out waiting for console. Exiting...");
-            failTimer.start();
-        }
+        function onWakeupStartFailed() { view.wakeFailed = true; }
     }
 }

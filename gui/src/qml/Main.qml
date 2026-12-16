@@ -546,7 +546,7 @@ Item {
         }
 
         function onPsnCredsExpired() {
-            root.showPSNTokenDialog(true);
+            root.showPSNTokenDialog(false, true);
         }
 
         function onPsnRenameRequested(duid) {
@@ -554,8 +554,8 @@ Item {
                 Chiaki.stopAutoConnect();
                 root.showMainView();
             }
-            root.showConfirmDialog(qsTr("Did you rename your PS5?"),
-                qsTr("PSN found one PS5 with a different name. Show it under the saved name?\nConnecting may wake it. Chiaki will check its hardware address before streaming."),
+            root.showConfirmDialog(qsTr("Verify the renamed PS5?"),
+                qsTr("PSN found one PS5 with a different name. Only continue if you renamed your PS5.\nConnecting may wake it. Chiaki will verify the hardware address before streaming. Your registration stays unchanged."),
                 () => Chiaki.confirmPsnRename(duid));
         }
 

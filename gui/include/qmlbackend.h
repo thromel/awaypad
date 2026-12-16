@@ -14,12 +14,16 @@
 #include <QUrl>
 #include <QFutureWatcher>
 #include <QFuture>
+#include <optional>
+#include "psnrecovery.h"
 #include <QAtomicInteger>
 #ifdef CHIAKI_HAVE_WEBENGINE
 #include <QQuickWebEngineProfile>
 #include <QWebEngineUrlRequestInterceptor>
 #endif
 
+class PSNToken;
+class PSNAccountID;
 class PsnFrameDelivery;
 class SystemdInhibit;
 #ifdef Q_OS_MACOS
@@ -86,6 +90,11 @@ class QmlBackend : public QObject
     Q_PROPERTY(bool discoveryEnabled READ discoveryEnabled WRITE setDiscoveryEnabled NOTIFY discoveryEnabledChanged)
     Q_PROPERTY(QVariantList hosts READ hosts NOTIFY hostsChanged)
     Q_PROPERTY(QVariantList hiddenHosts READ hiddenHosts NOTIFY hiddenHostsChanged)
+    Q_PROPERTY(QString psnStatus READ psnStatus NOTIFY psnStatusChanged)
+    Q_PROPERTY(bool psnBusy READ psnBusy NOTIFY psnStatusChanged)
+    Q_PROPERTY(bool psnNeedsLogin READ psnNeedsLogin NOTIFY psnStatusChanged)
+    Q_PROPERTY(bool psnCanCancel READ psnCanCancel NOTIFY psnStatusChanged)
+    Q_PROPERTY(bool psnCanReconnect READ psnCanReconnect NOTIFY psnStatusChanged)
     Q_PROPERTY(bool autoConnect READ autoConnect NOTIFY autoConnectChanged)
     Q_PROPERTY(PsnConnectState connectState READ connectState WRITE setConnectState NOTIFY connectStateChanged)
     Q_PROPERTY(QVariantList currentControllerMapping READ currentControllerMapping NOTIFY currentControllerMappingChanged)
@@ -155,6 +164,12 @@ public:
     void finishAutoRegister(const ChiakiRegisteredHost &host);
 
     bool autoConnect() const;
+    QString psnStatus() const { return psn_status; }
+    bool psnBusy() const { return psn_busy; }
+    bool psnNeedsLogin() const { return psn_needs_login; }
+    bool psnCanCancel() const { return !session && (pending_psn || psn_wake.active); }
+    bool psnCanReconnect() const { return psn_retry && !session && !psn_busy; }
+    Q_INVOKABLE void retryPsn();
 
     void psnConnector();
 
@@ -243,6 +258,7 @@ signals:
     void discoveryEnabledChanged();
     void hostsChanged();
     void hiddenHostsChanged();
+    void psnStatusChanged();
     void psnTokenChanged();
     void psnCredsExpired();
     void psnRenameRequested(const QString &duid);
@@ -283,7 +299,7 @@ private:
     void updateControllers();
     void updateControllerMappings();
     void updateDiscoveryHosts();
-    void updatePsnHosts();
+    void updatePsnHosts(bool alreadyRenewed = false);
     struct PsnDiscovery {
         ChiakiErrorCode error = CHIAKI_ERR_SUCCESS;
         size_t device_count = 0;
@@ -292,6 +308,14 @@ private:
     static PsnDiscovery updatePsnHostsThread(const QString &token, uint32_t log_mask);
     void applyPsnHosts(const PsnDiscovery &result);
     void tryPsnAutoConnect();
+    void setPsnStatus(const QString &message = {}, bool busy = false, bool signIn = false);
+    void requestPsnSession(const StreamSessionConnectInfo &info);
+    void continuePsnRequest(bool alreadyRenewed);
+    void failPsnRequest(const QString &message, bool signIn = false, bool reconnect = true);
+    void beginWakeAttempt();
+    void cancelPsnRequests();
+    void watchLogin(PSNAccountID *request);
+    bool samePsnTarget(const StreamSessionConnectInfo &info) const;
     void updateAudioVolume();
     void resumeFromSleep();
     uint32_t getStreamShortcut() const;
@@ -310,7 +334,18 @@ private:
     QTimer *psn_auto_connect_timer = {};
     QTimer *wakeup_start_timer = {};
     QTimer *wakeup_resend_timer = {};
-    int psn_reconnect_tries = 0;
+    QTimer psn_deadline;
+    PSNToken *psn_refresh = nullptr;
+    PSNAccountID *psn_login = nullptr;
+    std::optional<StreamSessionConnectInfo> pending_psn;
+    PsnRecovery::Wake psn_wake;
+    QString psn_status;
+    bool psn_busy = false;
+    bool psn_needs_login = false;
+    bool psn_worker_active = false;
+    bool psn_cancelled = false;
+    bool psn_timed_out = false;
+    bool psn_retry = false;
     QThread psn_connection_thread;
     PsnConnectState psn_connect_state;
     DiscoveryManager discovery_manager;

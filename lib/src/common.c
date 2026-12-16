@@ -56,6 +56,10 @@ CHIAKI_EXPORT const char *chiaki_error_string(ChiakiErrorCode code)
 			return "Uninitialized";
 		case CHIAKI_ERR_FEC_FAILED:
 			return "FEC failed";
+		case CHIAKI_ERR_HTTP_NONOK:
+			return "Unexpected HTTP status";
+		case CHIAKI_ERR_HTTP_UNAUTHORIZED:
+			return "HTTP authentication required";
 		default:
 			return "Unknown";
 	}

@@ -43,11 +43,33 @@ endif()
 
 if(CHIAKI_ENABLE_GUI)
 	find_package(Threads REQUIRED)
-	find_package(Qt6 REQUIRED COMPONENTS Core Widgets)
+	find_package(Qt6 REQUIRED COMPONENTS Core Widgets Concurrent Network)
 	add_executable(chiaki-psnhostmatch psnhostmatch.cpp)
 	target_include_directories(chiaki-psnhostmatch PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../gui/include")
 	target_link_libraries(chiaki-psnhostmatch PRIVATE Qt6::Core)
 	add_test(NAME psnhostmatch COMMAND chiaki-psnhostmatch)
+
+	add_executable(chiaki-psnrecovery psnrecovery.cpp)
+	target_include_directories(chiaki-psnrecovery PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../gui/include")
+	target_link_libraries(chiaki-psnrecovery PRIVATE Qt6::Core chiaki-lib)
+	add_test(NAME psnrecovery COMMAND chiaki-psnrecovery)
+
+	add_executable(chiaki-psncredentials psncredentials.cpp)
+	target_include_directories(chiaki-psncredentials PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../gui/include")
+	target_link_libraries(chiaki-psncredentials PRIVATE Qt6::Core)
+	add_test(NAME psncredentials COMMAND chiaki-psncredentials)
+
+	# Exercise the production response slots with an isolated fake profile
+	# and a requester that cannot contact PSN.
+	add_executable(chiaki-psnresponses psnresponses.cpp
+		../gui/src/psntoken.cpp ../gui/src/psnaccountid.cpp
+		../gui/include/psntoken.h ../gui/include/psnaccountid.h
+		../gui/include/jsonrequester.h ../gui/include/settings.h)
+	set_target_properties(chiaki-psnresponses PROPERTIES AUTOMOC ON)
+	target_compile_features(chiaki-psnresponses PRIVATE cxx_std_17)
+	target_include_directories(chiaki-psnresponses PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../gui/include")
+	target_link_libraries(chiaki-psnresponses PRIVATE Qt6::Core Qt6::Network chiaki-lib)
+	add_test(NAME psnresponses COMMAND chiaki-psnresponses)
 
 	add_executable(chiaki-audiooutputring audiooutputring.cpp)
 	target_include_directories(chiaki-audiooutputring PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../gui/include")

@@ -2,6 +2,8 @@
 #define PSNTOKEN_H
 
 #include "settings.h"
+#include <QPointer>
+#include "psncredentials.h"
 #include "chiaki/log.h"
 
 #include <ostream>
@@ -16,6 +18,7 @@ public:
     PSNToken(Settings *settings, QObject* parent = nullptr);
     void InitPsnToken(QString redirectCode);
     void RefreshPsnToken(QString refreshToken);
+    void cancel() { settings.clear(); }
 
 signals:
     void PSNTokenSuccess();
@@ -25,7 +28,8 @@ signals:
 
 private:
     QString basicAuthHeader;
-    Settings *settings = {};
+    QPointer<Settings> settings;
+    QString expectedRefresh;
 
 private slots:
     void handleAccessTokenResponse(const QString& url, const QJsonDocument& jsonDocument);
