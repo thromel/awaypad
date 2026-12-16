@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include <munit.h>
+#include <limits.h>
+#include <string.h>
+#include "test_log.h"
 
 #include <chiaki/ffmpegdecoder.h>
 
@@ -161,7 +164,107 @@ static MunitResult test_duration_120fps(const MunitParameter params[], void *use
 	return MUNIT_OK;
 }
 
+static void count_ready(ChiakiFfmpegDecoder *decoder, void *user)
+{
+	(*(int *)user)++;
+}
+
+static MunitResult test_batched_decode(const MunitParameter params[], void *user)
+{
+	// One 16x16 gray H.264 IDR with SPS/PPS, generated with libx264
+	// (baseline, keyint=1, zerolatency, SEI stripped).
+	static const uint8_t idr[] = {
+		0x00, 0x00, 0x00, 0x01, 0x67, 0x42, 0xc0, 0x0a, 0xdd, 0xec, 0x04, 0x40,
+		0x00, 0x00, 0x03, 0x00, 0x40, 0x00, 0x00, 0x1e, 0x23, 0xc4, 0x89, 0xe0,
+		0x00, 0x00, 0x00, 0x01, 0x68, 0xce, 0x0f, 0x2c, 0x80, 0x00, 0x00, 0x01,
+		0x65, 0x88, 0x84, 0x04, 0xbc, 0x98, 0xa0, 0x00, 0x20, 0x2f, 0x80
+	};
+	if(!avcodec_find_decoder(AV_CODEC_ID_H264))
+		return MUNIT_SKIP;
+
+	uint8_t sample[sizeof(idr) + AV_INPUT_BUFFER_PADDING_SIZE] = {0};
+	memcpy(sample, idr, sizeof(idr));
+	ChiakiFfmpegDecoder decoder;
+	int ready = 0;
+	munit_assert_int(chiaki_ffmpeg_decoder_init(&decoder, get_test_log(), CHIAKI_CODEC_H264,
+		60, NULL, NULL, count_ready, &ready), ==, CHIAKI_ERR_SUCCESS);
+
+	// Keep one frame outstanding while the decoder cycles through a burst.
+	munit_assert_true(chiaki_ffmpeg_decoder_video_sample_cb(sample, sizeof(idr), 0, false, &decoder));
+	int32_t lost;
+	ChiakiFfmpegFrame first = chiaki_ffmpeg_decoder_pull_frame(&decoder, &lost);
+	munit_assert_not_null(first.frame);
+	munit_assert_int(lost, ==, 0);
+	int64_t expected_pts = 0;
+	for(int i = 0; i < 6; ++i)
+	{
+		expected_pts = decoder.synthetic_packet_pts;
+		munit_assert_true(chiaki_ffmpeg_decoder_video_sample_cb(sample, sizeof(idr), i == 0 ? 2 : 0,
+			i == 0, &decoder));
+	}
+	ChiakiFfmpegFrame last = chiaki_ffmpeg_decoder_pull_frame(&decoder, &lost);
+	munit_assert_not_null(last.frame);
+	munit_assert_int64(last.frame->pts, ==, expected_pts);
+	munit_assert_int(lost, ==, 7); // two upstream losses plus five superseded frames
+	munit_assert_true(last.recovered);
+	munit_assert_int(ready, ==, 7);
+
+	ChiakiFfmpegFrame empty = chiaki_ffmpeg_decoder_pull_frame(&decoder, &lost);
+	munit_assert_null(empty.frame);
+	munit_assert_int(lost, ==, 0);
+	munit_assert_true(chiaki_ffmpeg_decoder_video_sample_cb(sample, sizeof(idr), 0, false, &decoder));
+	ChiakiFfmpegFrame next = chiaki_ffmpeg_decoder_pull_frame(&decoder, &lost);
+	munit_assert_not_null(next.frame);
+	munit_assert_false(next.recovered);
+	munit_assert_int(lost, ==, 0);
+	chiaki_ffmpeg_decoder_fini(&decoder);
+	munit_assert_int64(first.frame->pts, ==, 0);
+	munit_assert_not_null(first.frame->data[0]);
+	munit_assert_int64(last.frame->pts, ==, expected_pts);
+	munit_assert_int64(next.frame->pts, >, expected_pts);
+	av_frame_free(&first.frame);
+	av_frame_free(&last.frame);
+	av_frame_free(&next.frame);
+	return MUNIT_OK;
+}
+
+static MunitResult test_decode_empty_poll(const MunitParameter params[], void *user)
+{
+	if(!avcodec_find_decoder(AV_CODEC_ID_H264))
+		return MUNIT_SKIP;
+	ChiakiFfmpegDecoder decoder;
+	int ready = 0;
+	munit_assert_int(chiaki_ffmpeg_decoder_init(&decoder, get_test_log(), CHIAKI_CODEC_H264,
+		60, NULL, NULL, count_ready, &ready), ==, CHIAKI_ERR_SUCCESS);
+	decoder.frames_lost = 3;
+	decoder.frame_recovered = true;
+	int32_t lost;
+	ChiakiFfmpegFrame empty = chiaki_ffmpeg_decoder_pull_frame(&decoder, &lost);
+	munit_assert_null(empty.frame);
+	munit_assert_int(lost, ==, 0);
+	munit_assert_int(decoder.frames_lost, ==, 3);
+	munit_assert_true(decoder.frame_recovered);
+
+	uint8_t byte = 0;
+	munit_assert_false(chiaki_ffmpeg_decoder_video_sample_cb(&byte, (size_t)INT_MAX + 1, 0, false, &decoder));
+	munit_assert_false(chiaki_ffmpeg_decoder_video_sample_cb(NULL, 1, 0, false, &decoder));
+	munit_assert_int64(decoder.synthetic_packet_pts, ==, 0);
+	munit_assert_int(ready, ==, 0);
+	chiaki_ffmpeg_decoder_fini(&decoder);
+	return MUNIT_OK;
+}
+
 MunitTest tests_ffmpegdecoder[] = {
+	{
+		"/batched_decode",
+		test_batched_decode,
+		NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL
+	},
+	{
+		"/decode_empty_poll",
+		test_decode_empty_poll,
+		NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL
+	},
 	{
 		"/pts_from_best_effort",
 		test_pts_from_best_effort,

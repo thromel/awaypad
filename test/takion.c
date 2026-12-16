@@ -273,6 +273,9 @@ typedef struct takion_teardown_test_t
 	ChiakiCond cond;
 	bool connected;
 	bool disconnected;
+	size_t video_count;
+	uint16_t video_seq[5];
+	uint8_t video_marker[5];
 } TakionTeardownTest;
 
 static void takion_teardown_test_cb(ChiakiTakionEvent *event, void *user)
@@ -283,6 +286,15 @@ static void takion_teardown_test_cb(ChiakiTakionEvent *event, void *user)
 		test->connected = true;
 	else if(event->type == CHIAKI_TAKION_EVENT_TYPE_DISCONNECT)
 		test->disconnected = true;
+	else if(event->type == CHIAKI_TAKION_EVENT_TYPE_AV && event->av->is_video)
+	{
+		size_t i = test->video_count++;
+		if(i < sizeof(test->video_marker) && event->av->data_size)
+		{
+			test->video_seq[i] = event->av->packet_index;
+			test->video_marker[i] = event->av->data[event->av->data_size - 1];
+		}
+	}
 	chiaki_cond_broadcast(&test->cond);
 	chiaki_mutex_unlock(&test->mutex);
 }
@@ -377,6 +389,22 @@ static MunitResult test_takion_send_after_receive_error(const MunitParameter par
 	munit_assert_int(chiaki_cond_timedwait_pred(&test.cond, &test.mutex, 5000, takion_teardown_test_connected, &test), ==, CHIAKI_ERR_SUCCESS);
 	chiaki_mutex_unlock(&test.mutex);
 
+	// Exercise the actual receive loop across wrap, a duplicate and a
+	// short datagram. Each callback must see only its own payload.
+	const uint16_t sequences[] = { 65534, 65535, 0, 0, 1, 2 };
+	uint8_t short_data[1 + 0x10];
+	takion_test_write_header(short_data, tag_local, 0, 0);
+	munit_assert_int(sendto(peer, short_data, sizeof(short_data), 0, (struct sockaddr *)&client_addr, client_addr_len), ==, sizeof(short_data));
+	uint8_t media[1 + CHIAKI_TAKION_V12_AV_HEADER_SIZE_VIDEO + 1] = { 2 };
+	munit_assert_int(sendto(peer, media, 2, 0, (struct sockaddr *)&client_addr, client_addr_len), ==, 2);
+	for(size_t i = 0; i < sizeof(sequences) / sizeof(sequences[0]); i++)
+	{
+		media[1] = (uint8_t)(sequences[i] >> 8);
+		media[2] = (uint8_t)sequences[i];
+		media[sizeof(media) - 1] = (uint8_t)(i + 1);
+		munit_assert_int(sendto(peer, media, sizeof(media), 0, (struct sockaddr *)&client_addr, client_addr_len), ==, sizeof(media));
+	}
+
 	// An empty datagram makes recv() return 0, so the Takion receive loop ends with an error
 	munit_assert_int(sendto(peer, buf, 0, 0, (struct sockaddr *)&client_addr, client_addr_len), ==, 0);
 
@@ -394,6 +422,11 @@ static MunitResult test_takion_send_after_receive_error(const MunitParameter par
 	chiaki_cond_fini(&test.cond);
 	chiaki_mutex_fini(&test.mutex);
 
+	const uint16_t expected_seq[] = { 65534, 65535, 0, 1, 2 };
+	const uint8_t expected_marker[] = { 1, 2, 3, 5, 6 };
+	munit_assert_size(test.video_count, ==, sizeof(expected_marker));
+	munit_assert_memory_equal(sizeof(expected_seq), test.video_seq, expected_seq);
+	munit_assert_memory_equal(sizeof(expected_marker), test.video_marker, expected_marker);
 	munit_assert_int(err, ==, CHIAKI_ERR_DISCONNECTED);
 	return MUNIT_OK;
 #endif

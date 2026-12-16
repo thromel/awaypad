@@ -221,6 +221,12 @@ static MunitResult test_reorder_queue_drop(const MunitParameter params[], void *
 	chiaki_reorder_queue_push(&queue, 44, (void *)2);
 	munit_assert_uint64(chiaki_reorder_queue_count(&queue), ==, 3);
 
+	// Takion rechecks queued messages without requesting the sequence number.
+	munit_assert(chiaki_reorder_queue_peek(&queue, 1, NULL, &user));
+	munit_assert_ptr_equal(user, (void *)1);
+	munit_assert(chiaki_reorder_queue_peek(&queue, 1, &seq_num, NULL));
+	munit_assert_uint64(seq_num, ==, 43);
+
 	// drop the head, it must not be peeked or pulled afterwards
 	chiaki_reorder_queue_drop(&queue, 0);
 	munit_assert(!drop_record.failed);

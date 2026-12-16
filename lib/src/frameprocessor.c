@@ -66,13 +66,15 @@ CHIAKI_EXPORT void chiaki_frame_processor_fini(ChiakiFrameProcessor *frame_proce
 
 CHIAKI_EXPORT ChiakiErrorCode chiaki_frame_processor_alloc_frame(ChiakiFrameProcessor *frame_processor, ChiakiTakionAVPacket *packet)
 {
+	// Reject units until both buffers are ready for this frame.
+	frame_processor->flushed = true;
+	frame_processor->unit_slots_size = 0;
 	if(packet->units_in_frame_total < packet->units_in_frame_fec)
 	{
 		CHIAKI_LOGE(frame_processor->log, "Packet has units_in_frame_total < units_in_frame_fec");
 		return CHIAKI_ERR_INVALID_DATA;
 	}
 
-	frame_processor->flushed = false;
 	frame_processor->units_source_expected = packet->units_in_frame_total - packet->units_in_frame_fec;
 	frame_processor->units_fec_expected = packet->units_in_frame_fec;
 	if(frame_processor->units_fec_expected < 1)
@@ -105,32 +107,17 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_frame_processor_alloc_frame(ChiakiFrameProc
 		CHIAKI_LOGE(frame_processor->log, "Packet suggests more than %u unit slots", UNIT_SLOTS_MAX);
 		return CHIAKI_ERR_INVALID_DATA;
 	}
-	if(unit_slots_size_required != frame_processor->unit_slots_size)
+	// Keep one small slot table as frame sizes vary. Only active slots are cleared.
+	if(!frame_processor->unit_slots)
 	{
-		void *new_ptr = NULL;
-		if(frame_processor->unit_slots)
-		{
-			new_ptr = realloc(frame_processor->unit_slots, unit_slots_size_required * sizeof(ChiakiFrameUnit));
-			if(!new_ptr)
-				free(frame_processor->unit_slots);
-		}
-		else
-			new_ptr = malloc(unit_slots_size_required * sizeof(ChiakiFrameUnit));
-
-		frame_processor->unit_slots = new_ptr;
-		if(!new_ptr)
-		{
-			frame_processor->unit_slots_size = 0;
+		frame_processor->unit_slots = malloc(UNIT_SLOTS_MAX * sizeof(ChiakiFrameUnit));
+		if(!frame_processor->unit_slots)
 			return CHIAKI_ERR_MEMORY;
-		}
-		else
-			frame_processor->unit_slots_size = unit_slots_size_required;
 	}
-	memset(frame_processor->unit_slots, 0, frame_processor->unit_slots_size * sizeof(ChiakiFrameUnit));
 
-	if(frame_processor->unit_slots_size > SIZE_MAX / frame_processor->buf_stride_per_unit)
+	if(unit_slots_size_required > SIZE_MAX / frame_processor->buf_stride_per_unit)
 		return CHIAKI_ERR_OVERFLOW;
-	size_t frame_buf_size_required = frame_processor->unit_slots_size * frame_processor->buf_stride_per_unit;
+	size_t frame_buf_size_required = unit_slots_size_required * frame_processor->buf_stride_per_unit;
 	if(frame_processor->frame_buf_size < frame_buf_size_required)
 	{
 		free(frame_processor->frame_buf);
@@ -142,7 +129,10 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_frame_processor_alloc_frame(ChiakiFrameProc
 		}
 		frame_processor->frame_buf_size = frame_buf_size_required;
 	}
+	frame_processor->unit_slots_size = unit_slots_size_required;
+	memset(frame_processor->unit_slots, 0, unit_slots_size_required * sizeof(ChiakiFrameUnit));
 	memset(frame_processor->frame_buf, 0, frame_buf_size_required + CHIAKI_VIDEO_BUFFER_PADDING_SIZE);
+	frame_processor->flushed = false;
 
 	return CHIAKI_ERR_SUCCESS;
 }
@@ -312,6 +302,8 @@ CHIAKI_EXPORT ChiakiFrameProcessorFlushResult chiaki_frame_processor_flush(Chiak
 
 	chiaki_stream_stats_frame(&frame_processor->stream_stats, (uint64_t)cur);
 
+	// Compaction consumed the unit headers. Late packets only update statistics.
+	frame_processor->flushed = true;
 	*frame = frame_processor->frame_buf;
 	*frame_size = cur;
 	return result;

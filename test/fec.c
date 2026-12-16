@@ -4,6 +4,9 @@
 
 #include <chiaki/fec.h>
 #include <chiaki/base64.h>
+#include <chiaki/frameprocessor.h>
+
+#include "test_log.h"
 
 typedef struct fec_test_case_t
 {
@@ -67,6 +70,77 @@ static MunitResult test_fec(const MunitParameter params[], void *test_user)
 	return test_fec_case(&fec_test_cases[test_case_id]);
 }
 
+static MunitResult test_frame_processor_late_parity(const MunitParameter params[], void *test_user)
+{
+	ChiakiFrameProcessor processor;
+	chiaki_frame_processor_init(&processor, get_test_log());
+	uint8_t data[] = { 0, 0, 'a', 'b' };
+	ChiakiTakionAVPacket packet = {
+		.is_video = true, .units_in_frame_total = 2, .units_in_frame_fec = 1,
+		.data = data, .data_size = sizeof(data)
+	};
+	munit_assert_int(chiaki_frame_processor_alloc_frame(&processor, &packet), ==, CHIAKI_ERR_SUCCESS);
+	munit_assert_int(chiaki_frame_processor_put_unit(&processor, &packet), ==, CHIAKI_ERR_SUCCESS);
+	uint8_t *frame;
+	size_t size;
+	munit_assert_int(chiaki_frame_processor_flush(&processor, &frame, &size), ==, CHIAKI_FRAME_PROCESSOR_FLUSH_RESULT_SUCCESS);
+	munit_assert_size(size, ==, 2);
+	munit_assert_memory_equal(size, frame, "ab");
+
+	// Parity received after the last source unit counts but should never be copied.
+	packet.unit_index = 1;
+	uint8_t *parity = processor.frame_buf + processor.buf_stride_per_unit;
+	uint8_t before[sizeof(data)];
+	memcpy(before, parity, sizeof(before));
+	munit_assert_int(chiaki_frame_processor_put_unit(&processor, &packet), ==, CHIAKI_ERR_SUCCESS);
+	munit_assert_uint(processor.units_fec_received, ==, 1);
+	munit_assert_memory_equal(sizeof(before), parity, before);
+	munit_assert_int(chiaki_frame_processor_flush(&processor, &frame, &size), ==, CHIAKI_FRAME_PROCESSOR_FLUSH_RESULT_FAILED);
+	munit_assert_uint64(processor.stream_stats.frames, ==, 1);
+	chiaki_frame_processor_fini(&processor);
+	return MUNIT_OK;
+}
+
+static MunitResult test_frame_processor_reuse(const MunitParameter params[], void *test_user)
+{
+	ChiakiFrameProcessor processor;
+	chiaki_frame_processor_init(&processor, get_test_log());
+	uint8_t data[16] = { 0, 0, 'x' };
+	ChiakiTakionAVPacket packet = {
+		.is_video = true, .units_in_frame_total = 3, .units_in_frame_fec = 1,
+		.data = data, .data_size = sizeof(data)
+	};
+	uint8_t *frame;
+	size_t size;
+	munit_assert_int(chiaki_frame_processor_alloc_frame(&processor, &packet), ==, CHIAKI_ERR_SUCCESS);
+	ChiakiFrameUnit *slots = processor.unit_slots;
+	munit_assert_int(chiaki_frame_processor_put_unit(&processor, &packet), ==, CHIAKI_ERR_SUCCESS);
+	// The next frame arrived with one source and the parity unit still missing.
+	munit_assert_int(chiaki_frame_processor_flush(&processor, &frame, &size), ==, CHIAKI_FRAME_PROCESSOR_FLUSH_RESULT_FEC_FAILED);
+	munit_assert_int(chiaki_frame_processor_flush(&processor, &frame, &size), ==, CHIAKI_FRAME_PROCESSOR_FLUSH_RESULT_FAILED);
+
+	// A rejected frame must not leave the previous table active.
+	packet.units_in_frame_total = UINT16_MAX;
+	munit_assert_int(chiaki_frame_processor_alloc_frame(&processor, &packet), ==, CHIAKI_ERR_INVALID_DATA);
+	munit_assert_int(chiaki_frame_processor_put_unit(&processor, &packet), ==, CHIAKI_ERR_INVALID_DATA);
+	munit_assert_int(chiaki_frame_processor_flush(&processor, &frame, &size), ==, CHIAKI_FRAME_PROCESSOR_FLUSH_RESULT_FAILED);
+
+	packet.units_in_frame_total = 2;
+	munit_assert_int(chiaki_frame_processor_alloc_frame(&processor, &packet), ==, CHIAKI_ERR_SUCCESS);
+	munit_assert_ptr_equal(processor.unit_slots, slots);
+	munit_assert_size(processor.unit_slots_size, ==, 2);
+	munit_assert_int(chiaki_frame_processor_put_unit(&processor, &packet), ==, CHIAKI_ERR_SUCCESS);
+	// An inconsistent packet cannot address a slot from the previous, larger frame.
+	packet.units_in_frame_total = 3;
+	packet.unit_index = 2;
+	munit_assert_int(chiaki_frame_processor_put_unit(&processor, &packet), ==, CHIAKI_ERR_INVALID_DATA);
+	munit_assert_int(chiaki_frame_processor_flush(&processor, &frame, &size), ==, CHIAKI_FRAME_PROCESSOR_FLUSH_RESULT_SUCCESS);
+	munit_assert_size(size, ==, sizeof(data) - 2);
+	munit_assert_memory_equal(size, frame, data + 2);
+	chiaki_frame_processor_fini(&processor);
+	return MUNIT_OK;
+}
+
 MunitTest tests_fec[] = {
 	{
 		"/fec",
@@ -76,5 +150,7 @@ MunitTest tests_fec[] = {
 		MUNIT_TEST_OPTION_NONE,
 		fec_params
 	},
+	{ "/late_parity", test_frame_processor_late_parity, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
+	{ "/reuse", test_frame_processor_reuse, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL },
 	{ NULL, NULL, NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL }
 };
