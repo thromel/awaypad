@@ -1,6 +1,6 @@
 site_name: chiaki-ng for Apple Silicon
 site_url: https://tanzimhromel.com/chiaki-ng/
-site_description: Build the unofficial Apple Silicon fork of chiaki-ng and test native Metal video, frame pacing and PSN console discovery on macOS.
+site_description: Compare native Metal and Vulkan on an M5 Pro, see live PS5 playback results and build the unofficial Apple Silicon fork of chiaki-ng.
 repo_name: thromel/chiaki-ng
 repo_url: https://github.com/thromel/chiaki-ng
 edit_uri: ""

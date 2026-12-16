@@ -4,7 +4,7 @@
 
 **Build from source to try these changes.** The build below creates a separate, locally signed app and keeps your existing installation in place.
 
-[Build the app](#build-the-app) · [Configure Metal](#configure-metal) · [See the playback results](#playback-results)
+[Build the app](#build-the-app) · [Configure Metal](#configure-metal) · [Metal vs Vulkan](#metal-vs-vulkan) · [Live PS5 results](#playback-results)
 
 ## Build the app
 
@@ -78,6 +78,21 @@ On macOS 14 or later the native layer requests up to 120 Hz while visible. This 
 If PSN returns one PS5 and you have one registered PS5 with a different name, the app can offer a one-time identity check. Confirm only if you recognize the console. Keep the existing registration in place.
 
 This build skips UPnP port mapping. Connections that depend on UPnP may fail. See the [upstream remote connection guide](https://chiaki-ng.github.io/chiaki-ng/setup/remoteconnection/) for general setup.
+
+## Metal vs Vulkan
+
+On an M5 Pro, native Metal rendered 1080p frames **over 8.5× faster** than the previous Vulkan path in an offscreen benchmark. Median render time fell from **5.955 ms to 0.696 ms** per frame.
+
+| Output size | Vulkan via MoltenVK | Native Metal | Speedup |
+| --- | ---: | ---: | ---: |
+| 1920 × 1080 | 5.955 ms | 0.696 ms | 8.56× |
+| 3024 × 1964, scaled to fit | 7.216 ms | 1.051 ms | 6.86× |
+
+The previous renderer mapped the video frame and uploaded its planes through libplacebo. [Native Metal](https://github.com/thromel/chiaki-ng/blob/b806dbd5/gui/src/metalvideo.mm) samples the VideoToolbox pixel buffer directly. The two high-quality modes use different scaling filters, so image quality can differ.
+
+Each row compares median times for the same synthetic HEVC frames. After warm-up, the benchmark collected 480 paired measurements per output size, alternating which renderer ran first. Timing started at frame preparation and ended when the GPU finished. Speedup is the ratio of the two unrounded medians.
+
+**What changes in a game?** At 60 fps, a new frame is due every 16.67 ms. Metal freed up about 5.26 ms of that budget at 1080p. The benchmark excludes the network, decoding, desktop compositing and display scanout. It cannot predict the change in controller latency or the frame rate you’ll see over PSN.
 
 ## Playback results
 
