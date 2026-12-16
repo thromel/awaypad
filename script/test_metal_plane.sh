@@ -1,5 +1,5 @@
 #!/bin/bash
-# Exercise a real Metal layer on an unshown Qt window, without a PSN session.
+# Exercise an AppKit playback window with an inactive Qt owner, without a PSN session.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 scratch="$(mktemp -d)"

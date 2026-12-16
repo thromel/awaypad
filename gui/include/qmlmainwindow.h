@@ -297,6 +297,10 @@ private:
 #ifdef Q_OS_MACOS
     std::unique_ptr<MacVideoPlane> metal_plane;
     AVFrame *metal_last_frame = nullptr;
+    QAtomicInteger<quint64> metal_generation = 0;
+    bool qt_target_suspended = false; // render thread only
+    void scheduleFallbackRelease();
+    bool canDeferQuickUpdate() const;
     void updateMetalEligibility();
     void suspendMetalVideo(bool redraw);
     bool presentMetalVideo(AVFrame *frame);
@@ -484,6 +488,7 @@ private:
     VkPhysicalDeviceDriverProperties vk_device_driver_props = {};
     pl_options renderparams_opts = {};
     bool renderparams_changed = false;
+    bool spatial_hooks_loaded = false;
     const struct pl_hook *fsr_hook = nullptr;
     const struct pl_hook *fsrcnnx_hook_8 = nullptr;
     const struct pl_hook *fsrcnnx_hook_16 = nullptr;

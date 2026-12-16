@@ -175,6 +175,9 @@ static void run(MetalVideo &video, id<MTLCommandQueue> queue, const char *path, 
     id<MTLTexture> out = target(queue.device, width, height);
     id<MTLCommandBuffer> delayed = nil;
     id<MTLTexture> delayedOut = nil;
+    // Hold the same ARC-managed snapshot that crosses the worker queue.
+    dispatch_block_t encodeLater = nil;
+    __block int completions = 0;
     std::vector<double> gpuUs;
     int n = 0, status;
     int64_t bytes = 0;
@@ -206,7 +209,15 @@ static void run(MetalVideo &video, id<MTLCommandQueue> queue, const char *path, 
             if (full) {
                 delayed = [queue commandBuffer];
                 delayedOut = target(queue.device, width, height);
-                CHECK(video.encode(delayed, delayedOut, f, 0, 0, true));
+                const MetalVideo::Source snapshot(f);
+                CHECK(snapshot.valid());
+                encodeLater = ^{
+                    CHECK(video.encode(delayed, delayedOut, snapshot, 0, 0, true,
+                        ^(id<MTLCommandBuffer> done) {
+                            CHECK(done.status == MTLCommandBufferStatusCompleted);
+                            ++completions;
+                        }));
+                };
             }
             av_frame_free(&f);
             ++n;
@@ -218,9 +229,12 @@ static void run(MetalVideo &video, id<MTLCommandQueue> queue, const char *path, 
     chiaki_ffmpeg_decoder_fini(&decoder);
     if (full) {
         // Both the original AVFrame and decoder are gone before submission.
+        CHECK(encodeLater && !completions);
+        encodeLater();
+        encodeLater = nil;
         [delayed commit];
         [delayed waitUntilCompleted];
-        CHECK(delayed.status == MTLCommandBufferStatusCompleted);
+        CHECK(delayed.status == MTLCommandBufferStatusCompleted && completions == 1);
         std::vector<BGRA> first(width * height), last(width * height);
         auto all = MTLRegionMake2D(0, 0, width, height);
         [out getBytes:first.data() bytesPerRow:width * sizeof(BGRA) fromRegion:all mipmapLevel:0];

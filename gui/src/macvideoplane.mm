@@ -41,7 +41,22 @@ API_AVAILABLE(macos(14.0))
 }
 @end
 
+// Keep the existing window as the responder for mouse, keyboard, controller
+// shortcuts and fullscreen. Only this borderless window presents gameplay.
+@interface ChiakiVideoWindow : NSWindow
+@end
+
+@implementation ChiakiVideoWindow
+- (BOOL)canBecomeKeyWindow { return NO; }
+- (BOOL)canBecomeMainWindow { return NO; }
+@end
+
 namespace {
+NSRect playbackRect(NSView *host)
+{
+    return [host.window convertRectToScreen:[host convertRect:host.bounds toView:nil]];
+}
+
 struct PlaneState
 {
     explicit PlaneState(id<MTLDevice> device)
@@ -50,27 +65,43 @@ struct PlaneState
     MetalVideo renderer;
     id<MTLCommandQueue> commands;
     CAMetalLayer *layer = nil;
+    // Main thread only. Worker blocks must not own or message either window.
+    __weak NSView *host = nil;
+    __weak ChiakiVideoWindow *window = nil;
     CADisplayLink *refresh = nil;
     dispatch_queue_t worker = dispatch_queue_create("chiaki.metal.video",
             dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0));
     dispatch_semaphore_t available = dispatch_semaphore_create(2);
     std::atomic<uint64_t> generation{0};
+    std::atomic<bool> shown{false};
     // Only accessed on the main thread.
     std::function<void()> failure;
     bool failed = false;
 
     void setHidden(bool hidden)
     {
-        if (layer.hidden == hidden)
+        ChiakiVideoWindow *child = window;
+        NSView *view = host;
+        NSWindow *parent = view.window;
+        // AppKit owns the root layer's hidden flag and may change it when a
+        // view is attached. Track the ordered window independently.
+        if (!child || shown.load(std::memory_order_acquire) == !hidden)
             return;
-        [CATransaction begin];
-        [CATransaction setDisableActions:YES];
-        layer.hidden = hidden;
+        if (!hidden) {
+            if (!parent.visible || parent.miniaturized)
+                return;
+            [child setFrame:playbackRect(view) display:NO];
+            child.alphaValue = parent.alphaValue;
+            [parent addChildWindow:child ordered:NSWindowAbove];
+        } else {
+            [child.parentWindow removeChildWindow:child];
+            [child orderOut:nil];
+        }
+        shown.store(!hidden, std::memory_order_release);
         if (@available(macOS 14.0, *))
             refresh.paused = hidden;
         if (verifyMetal())
             std::fprintf(stderr, "[metal] visible %d\n", !hidden);
-        [CATransaction commit];
     }
 };
 
@@ -78,6 +109,10 @@ struct PlaneState
 void finish(std::shared_ptr<PlaneState> state, uint64_t generation, bool success)
 {
     dispatch_semaphore_signal(state->available);
+    // Only the first successful frame needs the main thread to show the layer.
+    // Failures and queued transitions still check their generation on the GUI thread.
+    if (success && state->shown.load(std::memory_order_acquire))
+        return;
     dispatch_async(dispatch_get_main_queue(), ^{
         if (state->generation.load() != generation)
             return;
@@ -97,6 +132,7 @@ void finish(std::shared_ptr<PlaneState> state, uint64_t generation, bool success
 struct MacVideoPlane::Impl
 {
     __weak NSView *view = nil;
+    ChiakiVideoWindow *window = nil;
     std::shared_ptr<PlaneState> state;
     int consecutiveSkips = 0;
 };
@@ -106,7 +142,7 @@ MacVideoPlane::MacVideoPlane(void *nativeView, std::function<void()> onFailure)
 {
     NSView *view = (__bridge NSView *)nativeView;
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
-    if (!view.layer || !device)
+    if (!view.window || !device)
         return;
     auto state = std::make_shared<PlaneState>(device);
     if (!state->renderer.valid() || !state->commands)
@@ -114,14 +150,30 @@ MacVideoPlane::MacVideoPlane(void *nativeView, std::function<void()> onFailure)
     impl->view = view;
     impl->state = state;
     state->failure = std::move(onFailure);
-    // The underlying layer remains owned by Qt and its existing swapchain.
+    ChiakiVideoWindow *child = [[ChiakiVideoWindow alloc]
+        initWithContentRect:playbackRect(view) styleMask:NSWindowStyleMaskBorderless
+        backing:NSBackingStoreBuffered defer:NO screen:view.window.screen];
+    if (!child)
+        return;
+    child.releasedWhenClosed = NO;
+    child.animationBehavior = NSWindowAnimationBehaviorNone;
+    child.collectionBehavior = NSWindowCollectionBehaviorFullScreenAuxiliary |
+        NSWindowCollectionBehaviorIgnoresCycle | NSWindowCollectionBehaviorTransient;
+    child.hasShadow = NO;
+    child.ignoresMouseEvents = YES;
+    child.excludedFromWindowsMenu = YES;
+    // Do not mark the Qt responder window as occluded by its own video.
+    child.opaque = NO;
+    child.backgroundColor = NSColor.clearColor;
+    impl->window = child;
+    state->window = child;
+    state->host = view;
     CAMetalLayer *layer = [CAMetalLayer layer];
     layer.name = @"Chiaki Metal Video";
     layer.device = device;
     layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
     layer.framebufferOnly = YES;
     layer.opaque = YES;
-    layer.hidden = YES;
     layer.presentsWithTransaction = NO;
     layer.maximumDrawableCount = 3;
     layer.allowsNextDrawableTimeout = YES;
@@ -129,10 +181,13 @@ MacVideoPlane::MacVideoPlane(void *nativeView, std::function<void()> onFailure)
     layer.colorspace = color;
     CGColorSpaceRelease(color);
     state->layer = layer;
-    [view.layer addSublayer:layer];
+    NSView *content = [[NSView alloc] initWithFrame:view.bounds];
+    content.layer = layer;
+    content.wantsLayer = YES;
+    child.contentView = content;
     if (@available(macOS 14.0, *)) {
         if (!std::getenv("CHIAKI_DISABLE_HIGH_REFRESH")) {
-            CADisplayLink *link = [view displayLinkWithTarget:[ChiakiRefreshMonitor new] selector:@selector(tick:)];
+            CADisplayLink *link = [content displayLinkWithTarget:[ChiakiRefreshMonitor new] selector:@selector(tick:)];
             link.paused = YES;
             link.preferredFrameRateRange = CAFrameRateRangeMake(60, 120, 120);
             [link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
@@ -150,7 +205,9 @@ MacVideoPlane::~MacVideoPlane()
             state->refresh = nil;
         }
         state->failure = {};
-        [state->layer removeFromSuperlayer];
+        state->window = nil;
+        state->host = nil;
+        [impl->window close];
     }
 }
 
@@ -161,12 +218,12 @@ bool MacVideoPlane::supports(const AVFrame *frame)
 
 bool MacVideoPlane::valid() const
 {
-    return impl->state && !impl->state->failed && impl->view;
+    return impl->state && !impl->state->failed && impl->view.window && impl->window;
 }
 
 bool MacVideoPlane::visible() const
 {
-    return valid() && !impl->state->layer.hidden;
+    return valid() && impl->window.visible && impl->state->shown.load(std::memory_order_acquire);
 }
 
 void MacVideoPlane::hide()
@@ -182,7 +239,10 @@ bool MacVideoPlane::submit(const AVFrame *frame, int mode, float zoom, bool high
 {
     if (dropped)
         *dropped = false;
-    if (!valid() || !supports(frame))
+    if (!valid() || !frame || !frame->buf[0])
+        return false;
+    const MetalVideo::Source source(frame);
+    if (!source.valid())
         return false;
 
     NSView *view = impl->view;
@@ -190,14 +250,17 @@ bool MacVideoPlane::submit(const AVFrame *frame, int mode, float zoom, bool high
     CAMetalLayer *layer = state->layer;
     const CGRect bounds = view.bounds;
     const CGSize size = [view convertSizeToBacking:bounds.size];
-    if (size.width < 1 || size.height < 1 || layer.superlayer != view.layer)
+    if (!view.window.visible || view.window.miniaturized || size.width < 1 || size.height < 1 ||
+            impl->window.contentView.layer != layer)
         return false;
-    if (!CGRectEqualToRect(layer.frame, bounds) || !CGSizeEqualToSize(layer.drawableSize, size) ||
-            layer.displaySyncEnabled != vsync) {
+    if (!CGSizeEqualToSize(layer.drawableSize, size) ||
+            !CGSizeEqualToSize(impl->window.contentView.bounds.size, bounds.size) ||
+            layer.contentsScale != size.width / bounds.size.width || layer.displaySyncEnabled != vsync) {
         hide();
+        [impl->window setFrame:playbackRect(view) display:NO];
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
-        layer.frame = bounds;
+        layer.frame = impl->window.contentView.bounds;
         layer.contentsScale = size.width / bounds.size.width;
         layer.drawableSize = size;
         layer.displaySyncEnabled = vsync;
@@ -214,23 +277,19 @@ bool MacVideoPlane::submit(const AVFrame *frame, int mode, float zoom, bool high
         return true;
     }
     impl->consecutiveSkips = 0;
-    AVFrame *copy = av_frame_clone(frame);
-    if (!copy) {
-        dispatch_semaphore_signal(state->available);
-        return false;
-    }
     const uint64_t generation = state->generation.load();
     const CFTimeInterval submitted = verifyMetal() ? CACurrentMediaTime() : 0;
     dispatch_async(state->worker, ^{
         @autoreleasepool {
-            AVFrame *source = copy;
             id<CAMetalDrawable> drawable = nil;
             if (state->generation.load() == generation)
                 drawable = [state->layer nextDrawable];
             id<MTLCommandBuffer> command = drawable ? [state->commands commandBuffer] : nil;
             bool encoded = command && state->generation.load() == generation &&
-                    state->renderer.encode(command, drawable.texture, source, mode, zoom, highQuality);
-            av_frame_free(&source);
+                    state->renderer.encode(command, drawable.texture, source, mode, zoom, highQuality,
+                            ^(id<MTLCommandBuffer> completed) {
+                                finish(state, generation, completed.status == MTLCommandBufferStatusCompleted);
+                            });
             if (!encoded) {
                 finish(state, generation, false);
                 return;
@@ -242,9 +301,6 @@ bool MacVideoPlane::submit(const AVFrame *frame, int mode, float zoom, bool high
                 }];
             }
             [command presentDrawable:drawable];
-            [command addCompletedHandler:^(id<MTLCommandBuffer> completed) {
-                finish(state, generation, completed.status == MTLCommandBufferStatusCompleted);
-            }];
             [command commit];
         }
     });

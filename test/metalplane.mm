@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
-// The window has a real Cocoa backing layer but never appears on screen.
+// Exercise a small non-activating Cocoa video window with no network session.
 #include "macvideoplane.h"
 
 #import <AppKit/AppKit.h>
@@ -46,15 +46,26 @@ static bool waitUntil(Predicate predicate)
     return predicate();
 }
 
-static CAMetalLayer *videoLayer(NSView *view)
+static NSWindow *videoWindow(NSView *view)
 {
-    for (CALayer *layer in view.layer.sublayers) {
-        if ([layer.name isEqualToString:@"Chiaki Metal Video"]) {
-            CHECK([layer isKindOfClass:CAMetalLayer.class]);
-            return (CAMetalLayer *)layer;
-        }
+    for (NSWindow *child in view.window.childWindows) {
+        if ([child.contentView.layer.name isEqualToString:@"Chiaki Metal Video"])
+            return child;
     }
     return nil;
+}
+
+static CAMetalLayer *videoLayer(NSView *view)
+{
+    NSWindow *child = videoWindow(view);
+    if (!child)
+        return nil;
+    CHECK([child.contentView.layer isKindOfClass:CAMetalLayer.class]);
+    CHECK(child.parentWindow == view.window && child.visible);
+    CHECK(child.ignoresMouseEvents && !child.canBecomeKeyWindow && !child.canBecomeMainWindow);
+    CHECK(!child.keyWindow && !child.mainWindow);
+    CHECK(child.contentView.layer != view.layer && ![view.layer.sublayers containsObject:child.contentView.layer]);
+    return (CAMetalLayer *)child.contentView.layer;
 }
 
 static bool submitFrame(MacVideoPlane &plane, int mode, bool highQuality, bool hdr = false, bool vsync = true)
@@ -103,7 +114,9 @@ static bool shownAtBackingSize(NSView *view)
 {
     CAMetalLayer *layer = videoLayer(view);
     const CGSize backing = [view convertSizeToBacking:view.bounds.size];
-    return layer && !layer.hidden && CGRectEqualToRect(layer.frame, view.bounds) &&
+    const NSRect screenRect = [view.window convertRectToScreen:[view convertRect:view.bounds toView:nil]];
+    return layer && !layer.hidden && NSEqualRects(screenRect, videoWindow(view).frame) &&
+           CGSizeEqualToSize(layer.bounds.size, view.bounds.size) &&
            CGSizeEqualToSize(layer.drawableSize, backing) &&
            layer.contentsScale == backing.width / view.bounds.size.width;
 }
@@ -117,7 +130,10 @@ int main(int argc, char **argv)
         [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
         QWindow window;
         window.setSurfaceType(QWindow::VulkanSurface);
-        window.resize(640, 360);
+        window.setFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus |
+                        Qt::WindowTransparentForInput);
+        window.setGeometry(18, 52, 160, 90);
+        window.setOpacity(0.04);
         void *handle = reinterpret_cast<void *>(window.winId());
         NSView *view = (__bridge NSView *)handle;
         CHECK(view && view.layer && !view.window.visible && !window.isVisible());
@@ -125,6 +141,9 @@ int main(int argc, char **argv)
         @autoreleasepool {
             MacVideoPlane plane(handle, [] { ++failures; });
             CHECK(plane.valid());
+            CHECK(!submitFrame(plane, 0, false));
+            window.show();
+            CHECK(waitUntil([&] { return window.isExposed() && view.window.visible; }));
             CHECK(!videoLayer(view) || videoLayer(view).hidden);
             AVFrame *invalid = av_frame_alloc();
             CHECK(invalid && !plane.submit(invalid, 0, -1, false, true));
@@ -146,8 +165,11 @@ int main(int argc, char **argv)
             CHECK(submitFrame(plane, 0, true));
             CHECK(waitUntil([&] { return shownAtBackingSize(view); }));
 
-            window.resize(511, 337);
-            CHECK(waitUntil([&] { return CGSizeEqualToSize(view.bounds.size, CGSizeMake(511, 337)); }));
+            window.setPosition(44, 86);
+            CHECK(waitUntil([&] { return shownAtBackingSize(view); }));
+            CHECK(window.isExposed());
+            window.resize(211, 137);
+            CHECK(waitUntil([&] { return CGSizeEqualToSize(view.bounds.size, CGSizeMake(211, 137)); }));
             CHECK(submitFrame(plane, 1, false, false, false));
             CHECK(waitUntil([&] { return shownAtBackingSize(view); }));
             CHECK(!videoLayer(view).displaySyncEnabled);
@@ -163,12 +185,14 @@ int main(int argc, char **argv)
             MacVideoPlane replacement(handle, [] { ++failures; });
             CHECK(replacement.valid() && submitFrame(replacement, 0, true));
             CHECK(waitUntil([&] { return shownAtBackingSize(view); }));
-            [videoLayer(view) removeFromSuperlayer];
+            videoWindow(view).contentView = [[NSView alloc] initWithFrame:view.bounds];
             CHECK(!submitFrame(replacement, 0, true));
         }
         CHECK(waitUntil([&] { return !videoLayer(view) && framesAlive == 0; }));
+        CHECK(view.window.childWindows.count == 0);
+        window.hide();
         CHECK(!view.window.visible && !window.isVisible() && !failures);
-        std::printf("Metal layer passed at %.1fx backing scale. Window stayed hidden.\n",
+        std::printf("Metal layer passed at %.1fx backing scale. Native window lifecycle passed.\n",
                     view.window.backingScaleFactor);
     }
 }

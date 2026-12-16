@@ -197,9 +197,9 @@ public:
         if (visible) {
             updateTransientParent();
             syncGeometry();
-            refresh();
             if (!isVisible())
                 show();
+            refresh();
             updateTransientParent();
             if (owner)
                 owner->requestActivate();
@@ -244,6 +244,8 @@ public:
 
     void refresh()
     {
+        if (!isVisible())
+            return;
         StreamSession *session = current_session;
         const bool hasSession = session != nullptr;
 
@@ -2810,11 +2812,57 @@ void QmlMainWindow::updateMetalEligibility()
         suspendMetalVideo(true);
 }
 
+bool QmlMainWindow::canDeferQuickUpdate() const
+{
+    // QML controls eligibility, including the start and end of animated overlays.
+    return metalVideoVisible() && backend->acceptsMetalSurface() &&
+           !swapchain_recreate_pending.loadAcquire() && !placebo_reset_pending.loadAcquire();
+}
+
+void QmlMainWindow::scheduleFallbackRelease()
+{
+    // Keep the compositor warm during brief menu and resize transitions.
+    const quint64 generation = metal_generation.loadAcquire();
+    QTimer::singleShot(1500, this, [this, generation]() {
+        if (generation != metal_generation.loadAcquire() || !canDeferQuickUpdate() || hasBufferedWork())
+            return;
+
+        // The render thread owns the retained mapping, textures and renderer.
+        // AppKit presents to a separate window. The original surface and the
+        // Qt framebuffer can now be released, keeping the device for menus.
+        QMetaObject::invokeMethod(quick_render, [this, generation]() {
+            if (generation != metal_generation.loadAcquire() || quick_frame ||
+                    deferred_present_in_flight.loadAcquire() || !placebo_renderer)
+                return;
+            pl_gpu gpu = placeboGpu();
+            pl_unmap_avframe(gpu, &direct_frame);
+            direct_frame = {};
+            for (auto &tex : placebo_tex)
+                pl_tex_destroy(gpu, &tex);
+            pl_renderer_destroy(&placebo_renderer);
+            destroySwapchain();
+            surface = VK_NULL_HANDLE;
+            quick_window->setRenderTarget(QQuickRenderTarget());
+            pl_tex_destroy(gpu, &quick_tex);
+            quick_vk_image = VK_NULL_HANDLE;
+            quick_vk_format = VK_FORMAT_UNDEFINED;
+            qt_target_suspended = true;
+            // No further Vulkan presents will retire deferred frees.
+            pl_gpu_finish(gpu);
+        }, Qt::QueuedConnection);
+    });
+}
+
 void QmlMainWindow::suspendMetalVideo(bool redraw)
 {
     if (!metal_last_frame)
         return;
+    metal_generation.fetchAndAddOrdered(1);
     metal_plane->hide();
+    // An incompatible incoming frame can also end native playback without
+    // a QML change. Synchronize even when the caller supplies the next frame.
+    armQuickNeedSync("metal_hidden");
+    quick_need_render.storeRelease(1);
     // The console may stop sending frames while a dialog is open. Reuse the
     // latest surface immediately so the background never jumps back to startup.
     ChiakiFfmpegFrame last = {};
@@ -2837,6 +2885,8 @@ bool QmlMainWindow::presentMetalVideo(AVFrame *frame)
         dropped_frames_current.fetchAndAddRelaxed(1);
         av_frame_free(&frame);
     } else {
+        if (!metal_last_frame)
+            scheduleFallbackRelease();
         av_frame_free(&metal_last_frame);
         metal_last_frame = frame;
     }
@@ -5240,10 +5290,9 @@ renderer_backend_ready:
         fclose(file);
     }
 
-    placebo_renderer = pl_renderer_create(
-        placebo_log,
-        placeboGpu()
-    );
+#ifndef Q_OS_MACOS
+    placebo_renderer = pl_renderer_create(placebo_log, placeboGpu());
+#endif
 
     placebo_queue = pl_queue_create(placeboGpu());
 
@@ -5459,10 +5508,6 @@ renderer_backend_ready:
     this->renderparams_opts = pl_options_alloc(this->placebo_log);
     pl_options_reset(this->renderparams_opts, &pl_render_high_quality_params);
     this->renderparams_changed = true;
-    this->fsr_hook = load_mpv_hook(placeboGpu(), QStringLiteral(":/shaders/FSR.glsl"));
-    this->fsrcnnx_hook_8 = load_mpv_hook(placeboGpu(), QStringLiteral(":/shaders/FSRCNNX_x2_8-0-4-1.glsl"));
-    this->fsrcnnx_hook_16 = load_mpv_hook(placeboGpu(), QStringLiteral(":/shaders/FSRCNNX_x2_16-0-4-1.glsl"));
-
 
     switch (settings->GetPlaceboPreset()) {
     case PlaceboPreset::Fast:
@@ -5551,9 +5596,7 @@ void QmlMainWindow::update()
         return;
     // A completed Vulkan swap can request another update. Do not resubmit
     // the old background underneath an unobstructed Metal video plane.
-    if (metalVideoVisible() && backend->acceptsMetalSurface() && !hasBufferedWork() &&
-            !quick_need_sync.loadAcquire() && !quick_need_render.loadAcquire() &&
-            !swapchain_recreate_pending.loadAcquire())
+    if (canDeferQuickUpdate() && !hasBufferedWork())
         return;
 #endif
 
@@ -5597,6 +5640,12 @@ void QmlMainWindow::scheduleUpdate(bool force, UpdateRequestReason reason)
         (reason == UpdateRequestReason::SceneChanged ||
          reason == UpdateRequestReason::RenderRequested);
     if (ui_priority) {
+#ifdef Q_OS_MACOS
+        // sceneChanged/renderRequested already marked the scene dirty. Avoid
+        // scheduling a sync and GPU pass while the scene is fully covered.
+        if (canDeferQuickUpdate())
+            return;
+#endif
         if (render_active.loadAcquire() != 0 || deferred_present_in_flight.loadAcquire() != 0)
             presentation_wait.interrupt();
         force = true;
@@ -6336,7 +6385,8 @@ void QmlMainWindow::resizeSwapchain()
     quick_tex = new_quick_tex;
     quick_vk_image = new_quick_vk_image;
     quick_vk_format = vk_format;
-    quick_sem_value = 0;
+    // The timeline semaphore outlives this target. Keep its values increasing
+    // across resize and the first Qt frame after native video.
     swapchain_size = new_swapchain_size;
     quick_window->setRenderTarget(QQuickRenderTarget());
 }
@@ -6371,6 +6421,10 @@ void QmlMainWindow::sync()
 {
     Q_ASSERT(QThread::currentThread() == render_thread);
 
+#ifdef Q_OS_MACOS
+    if (qt_target_suspended && isExposed() && width() > 0 && height() > 0)
+        resizeSwapchain();
+#endif
     if (!quick_tex)
         return;
 
@@ -6388,7 +6442,15 @@ void QmlMainWindow::sync()
     if (!quick_frame)
         return;
     const qint64 sync_quick_render_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
-    quick_need_render.storeRelaxed(quick_render->sync() ? 1 : 0);
+    bool draw = quick_render->sync();
+#ifdef Q_OS_MACOS
+    // A fresh render target has no previous pixels, even if QML was unchanged.
+    if (qt_target_suspended) {
+        qt_target_suspended = false;
+        draw = true;
+    }
+#endif
+    quick_need_render.storeRelaxed(draw ? 1 : 0);
     const qint64 sync_quick_render_end_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
     if (sync_quick_render_end_us >= sync_quick_render_begin_us) {
         const qint64 sync_quick_render_us = sync_quick_render_end_us - sync_quick_render_begin_us;
@@ -6811,6 +6873,18 @@ void QmlMainWindow::render()
         return;
     }
 
+#ifdef Q_OS_MACOS
+    if (!placebo_renderer) {
+        placebo_renderer = pl_renderer_create(placebo_log, placeboGpu());
+        if (!placebo_renderer) {
+            qCWarning(chiakiGui) << "Failed to create the video compositor";
+            if (quick_frame)
+                endFrame();
+            finalize_render();
+            return;
+        }
+    }
+#endif
     if (renderer_cache_flush_pending.fetchAndStoreRelaxed(0) && placebo_renderer)
         pl_renderer_flush_cache(placebo_renderer);
 
@@ -7676,6 +7750,15 @@ void QmlMainWindow::render()
         const float dst_height = fabsf(pl_rect_h(target_frame.crop));
         if (src_width > 0.0f && src_height > 0.0f) {
             const float upscale_factor = qMin(dst_width / src_width, dst_height / src_height);
+            if (!spatial_hooks_loaded && upscale_factor > 1.0f &&
+                    (video_preset == VideoPreset::HighQualitySpatial ||
+                     video_preset == VideoPreset::HighQualityAdvancedSpatial ||
+                     (video_preset == VideoPreset::Custom && uses_custom_upscale_hook(configured_upscaler)))) {
+                spatial_hooks_loaded = true;
+                fsr_hook = load_mpv_hook(placeboGpu(), QStringLiteral(":/shaders/FSR.glsl"));
+                fsrcnnx_hook_8 = load_mpv_hook(placeboGpu(), QStringLiteral(":/shaders/FSRCNNX_x2_8-0-4-1.glsl"));
+                fsrcnnx_hook_16 = load_mpv_hook(placeboGpu(), QStringLiteral(":/shaders/FSRCNNX_x2_16-0-4-1.glsl"));
+            }
             fsrcnnx_hook = select_spatial_hook(video_preset, configured_upscaler, upscale_factor,
                                                fsr_hook, fsrcnnx_hook_8, fsrcnnx_hook_16);
         }

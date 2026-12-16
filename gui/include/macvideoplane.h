@@ -7,7 +7,8 @@
 
 struct AVFrame;
 
-// Main-thread interface. The native view and the event loop belong to Qt.
+// Main-thread interface. AppKit owns the playback window. Its parent keeps
+// focus, shortcuts and the existing stream controls.
 class MacVideoPlane
 {
 public:
