@@ -2,6 +2,11 @@
 # Reproduce the local Apple Silicon build. Never replace an installed app.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Keep the previous cross-platform package available for comparison.
+if [[ "${1:-}" != "--classic" ]]; then
+    exec ./script/build_native.sh "$@"
+fi
+shift
 case "${1:-}" in
     --build-only|--verify|"") ;;
     *) echo "Usage: $0 [--build-only | --verify]" >&2; exit 2 ;;

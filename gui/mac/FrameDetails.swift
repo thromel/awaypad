@@ -82,7 +82,7 @@ struct FrameDetails: View {
 
 @MainActor
 func saveFrameTimings(csv: String, model: DashboardModel) {
-    guard !model.preview, csv.hasPrefix("frame,segment,packet_us,"),
+    guard !model.preview, (csv.hasPrefix("frame,segment,packet_us,") || csv.hasPrefix("arrival_us,decode_to_display_us,interval_us")),
           csv.split(separator: "\n", maxSplits: 1).count == 2 else {
         model.notice = "No frame timings to export."
         return

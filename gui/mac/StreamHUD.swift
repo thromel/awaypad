@@ -284,8 +284,12 @@ struct StreamHUDView: View {
 
     @ViewBuilder private var options: some View {
         control("Settings", "gearshape.fill") { sendAndClose("settings") }
+        #if AWAYPAD_STANDALONE
+        control("Controls", "gamecontroller") { sendAndClose("laptop") }
+        #else
         control("More", "ellipsis.circle") { sendAndClose("legacyMenu") }
             .help("Open additional stream controls")
+        #endif
         control("Disconnect", "rectangle.portrait.and.arrow.right", destructive: true) { confirming = true }
     }
 

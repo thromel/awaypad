@@ -297,3 +297,8 @@ endif()
 if(CHIAKI_ENABLE_BOREALIS)
 	add_subdirectory(switch)
 endif()
+
+option(AWAYPAD_MAC "Build the standalone AppKit and SwiftUI client" OFF)
+if(AWAYPAD_MAC)
+	add_subdirectory(macos)
+endif()

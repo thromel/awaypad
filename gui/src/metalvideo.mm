@@ -75,6 +75,7 @@ struct Conversion {
     simd_float4 red, green, blue, options;
 };
 
+#ifndef AWAYPAD_COREVIDEO
 static bool is709(const AVFrame *frame, CVPixelBufferRef pixel)
 {
     if (frame->colorspace != AVCOL_SPC_UNSPECIFIED)
@@ -87,6 +88,7 @@ static bool is709(const AVFrame *frame, CVPixelBufferRef pixel)
     return hd;
 }
 
+#endif
 static CVMetalTextureRef importPlane(CVMetalTextureCacheRef cache, CVPixelBufferRef pixel,
                                      size_t index, MTLPixelFormat format)
 {
@@ -125,6 +127,7 @@ MetalVideo::~MetalVideo()
         CFRelease(cache);
 }
 
+#ifndef AWAYPAD_COREVIDEO
 bool MetalVideo::supports(const AVFrame *frame)
 {
     if (!frame || frame->format != AV_PIX_FMT_VIDEOTOOLBOX || !frame->data[3] ||
@@ -155,6 +158,28 @@ bool MetalVideo::encode(id<MTLCommandBuffer> command, id<MTLTexture> target, con
             !supports(src) || !std::isfinite(zoom))
         return false;
     CVPixelBufferRef pixel = reinterpret_cast<CVPixelBufferRef>(src->data[3]);
+    const bool full = src->color_range == AVCOL_RANGE_JPEG ||
+        (src->color_range == AVCOL_RANGE_UNSPECIFIED &&
+         CVPixelBufferGetPixelFormatType(pixel) == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange);
+    const bool hd = is709(src, pixel);
+    const float offsetX = src->chroma_location == AVCHROMA_LOC_LEFT ||
+                          src->chroma_location == AVCHROMA_LOC_TOPLEFT ? 0.5f / src->width : 0;
+    const float offsetY = src->chroma_location == AVCHROMA_LOC_TOPLEFT ||
+                          src->chroma_location == AVCHROMA_LOC_TOP ? 0.5f / src->height : 0;
+    float aspect = src->sample_aspect_ratio.num > 0 && src->sample_aspect_ratio.den > 0
+        ? float(src->sample_aspect_ratio.num) / src->sample_aspect_ratio.den : 1;
+    return draw(command, target, pixel, full, hd, aspect, offsetX, offsetY, mode, zoom, highQuality);
+}
+#endif
+
+bool MetalVideo::draw(id<MTLCommandBuffer> command, id<MTLTexture> target, CVPixelBufferRef pixel,
+                      bool full, bool hd, float aspect, float offsetX, float offsetY,
+                      int mode, float zoom, bool highQuality)
+{
+    if (!valid() || !command || !target || !pixel || CVPixelBufferGetPlaneCount(pixel) != 2)
+        return false;
+    float width = CVPixelBufferGetWidth(pixel), height = CVPixelBufferGetHeight(pixel);
+    float w = width * aspect, h = height;
     CVMetalTextureRef y = importPlane(cache, pixel, 0, MTLPixelFormatR8Unorm);
     CVMetalTextureRef uv = importPlane(cache, pixel, 1, MTLPixelFormatRG8Unorm);
     if (!y || !uv || !CVMetalTextureGetTexture(y) || !CVMetalTextureGetTexture(uv)) {
@@ -163,9 +188,6 @@ bool MetalVideo::encode(id<MTLCommandBuffer> command, id<MTLTexture> target, con
         return false;
     }
 
-    float w = src->width, h = src->height;
-    if (src->sample_aspect_ratio.num > 0 && src->sample_aspect_ratio.den > 0)
-        w *= float(src->sample_aspect_ratio.num) / src->sample_aspect_ratio.den;
     const float sx = target.width / w, sy = target.height / h;
     float factor = std::min(sx, sy);
     if (mode == 2)
@@ -174,19 +196,11 @@ bool MetalVideo::encode(id<MTLCommandBuffer> command, id<MTLTexture> target, con
     if (mode == 1)
         scale = simd_make_float2(1, 1);
 
-    const bool full = src->color_range == AVCOL_RANGE_JPEG ||
-        (src->color_range == AVCOL_RANGE_UNSPECIFIED &&
-         CVPixelBufferGetPixelFormatType(pixel) == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange);
-    const bool hd = is709(src, pixel);
     const float kr = hd ? 0.2126f : 0.299f, kb = hd ? 0.0722f : 0.114f, kg = 1 - kr - kb;
     const float luma = full ? 1 : 255.f / 219, chroma = full ? 1 : 255.f / 224;
     const float red = 2 * (1 - kr) * chroma, blue = 2 * (1 - kb) * chroma;
-    const float offsetX = src->chroma_location == AVCHROMA_LOC_LEFT ||
-                          src->chroma_location == AVCHROMA_LOC_TOPLEFT ? 0.5f / src->width : 0;
-    const float offsetY = src->chroma_location == AVCHROMA_LOC_TOPLEFT ||
-                          src->chroma_location == AVCHROMA_LOC_TOP ? 0.5f / src->height : 0;
-    const bool upscale = scale.x * target.width > src->width + 0.5f ||
-                         scale.y * target.height > src->height + 0.5f;
+    const bool upscale = scale.x * target.width > width + 0.5f ||
+                         scale.y * target.height > height + 0.5f;
     const Conversion colors = {
         { luma, 0, red, 0 }, { luma, -kb * blue / kg, -kr * red / kg, 0 },
         { luma, blue, 0, 0 }, { offsetX, offsetY, highQuality && upscale ? 1.f : 0.f, full ? 0.f : 16.f / 255 }

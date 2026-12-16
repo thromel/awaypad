@@ -2,7 +2,7 @@
 
 import AppKit
 
-// Qt owns NSApp and its application menu. Add only our commands, so the
+// The host owns NSApp and its application menu. Add only our commands, so the
 // standard About, Services, Hide, Quit and window shortcuts stay untouched.
 @MainActor
 final class NativeMenus: NSObject, NSMenuItemValidation {
@@ -19,7 +19,7 @@ final class NativeMenus: NSObject, NSMenuItemValidation {
     func install() {
         if !observing {
             observing = true
-            // The shell can be created before Qt finishes installing its menu.
+            // The shell can be created before the host finishes installing its menu.
             for name in [NSApplication.didFinishLaunchingNotification, NSWindow.didBecomeKeyNotification] {
                 NotificationCenter.default.addObserver(self, selector: #selector(attach(_:)),
                                                        name: name, object: nil)

@@ -189,8 +189,10 @@ struct AwayPadPreferences: View {
                 LabeledContent("Video output", value: flag("metalActive").wrappedValue
                                ? "Native Metal" : "Native Metal inactive")
             }
+            #if !AWAYPAD_STANDALONE
             Toggle("Use native Metal this launch", isOn: flag("nativeMetal"))
                 .disabled(!flag("metalAvailable").wrappedValue)
+            #endif
             Toggle("Predict recurring gaps", isOn: flag("prediction"))
         } header: {
             Label("Frame delivery", systemImage: "display")
@@ -206,7 +208,7 @@ struct AwayPadPreferences: View {
         } header: {
             Label("Diagnostics", systemImage: "waveform.path.ecg")
         } footer: {
-            Text("Recording keeps the latest 4,096 frames for direct 60 fps PS5 sessions over PSN. Changes apply on reconnect.")
+            Text("Recording keeps recent display timings in memory. Changes apply on reconnect.")
         }
     }
 
@@ -251,6 +253,9 @@ struct AwayPadPreferences: View {
     }
 
     private var metalHint: String {
+        #if AWAYPAD_STANDALONE
+        return "VideoToolbox sends decoded frames directly to Metal."
+        #else
         if !flag("metalAvailable").wrappedValue {
             return "Native Metal is unavailable with the OpenGL renderer."
         }
@@ -258,6 +263,7 @@ struct AwayPadPreferences: View {
             return "Enable direct mapping in Advanced to use native Metal and gap prediction."
         }
         return "Native Metal is available for compatible 60 fps SDR streams over PSN."
+        #endif
     }
 
     private var defaultRate: Int {

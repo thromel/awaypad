@@ -5,10 +5,10 @@ import SwiftUI
 
 typealias EngineAction = @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<CChar>, UnsafePointer<CChar>) -> Void
 
-// Qt owns the application, main window, input and video layers. Attach only the
-// SwiftUI content for the active route. Never install a second application loop.
+// Attach only the SwiftUI content for the active route to the host window.
 @MainActor
-private final class NativeShell: NSObject, NSWindowDelegate {
+final class NativeShell: NSObject, NSWindowDelegate {
+    var nativeAction: ((String, [String: Any]) -> Void)?
     let model: DashboardModel
     let hud: StreamHUD
     let menus: NativeMenus
@@ -317,6 +317,7 @@ private final class NativeShell: NSObject, NSWindowDelegate {
     }
 
     private func forward(_ command: String, _ payload: [String: Any]) {
+        if let nativeAction { nativeAction(command, payload); return }
         guard let callback, let owner, JSONSerialization.isValidJSONObject(payload),
               let data = try? JSONSerialization.data(withJSONObject: payload),
               let json = String(data: data, encoding: .utf8) else { return }
@@ -364,6 +365,7 @@ private final class NativeShell: NSObject, NSWindowDelegate {
     func shutdown() {
         previewTask?.cancel()
         model.forward = nil
+        nativeAction = nil
         callback = nil
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil

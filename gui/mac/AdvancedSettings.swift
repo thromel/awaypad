@@ -127,10 +127,12 @@ struct AdvancedSettings: View {
                             if !rows.isEmpty {
                                 Section {
                                     ForEach(rows) { field in option(field) }
+                                    #if !AWAYPAD_STANDALONE
                                     if group == "Privacy" && query.isEmpty {
                                         Button("Open Log Folder…") { setup.submit("logs") }
                                             .disabled(setup.data["streaming"] as? Bool == true)
                                     }
+                                    #endif
                                 } header: {
                                     if !query.isEmpty || reviewing { Text(group) }
                                 } footer: {
