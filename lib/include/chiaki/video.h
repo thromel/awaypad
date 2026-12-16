@@ -19,6 +19,16 @@ typedef struct chiaki_video_profile_t
 	uint8_t *header;
 } ChiakiVideoProfile;
 
+// Arrival relative to the first timed video unit. Sequence and frame
+// offsets wrap at 16 bits. No packet data or stream identifiers.
+typedef struct chiaki_video_unit_timing_t
+{
+	uint64_t elapsed_us;
+	uint16_t packet, frame, unit, total, fec;
+} ChiakiVideoUnitTiming;
+
+typedef bool (*ChiakiVideoUnitTimingCb)(const ChiakiVideoUnitTiming *unit, void *user);
+
 /**
  * Local video pipeline timestamps from chiaki_time_now_monotonic_us().
  * Zero timestamps mean unavailable. The frame index wraps at 16 bits.

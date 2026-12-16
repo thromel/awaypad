@@ -17,7 +17,7 @@ constexpr uint64_t normalUs = 25000;
 struct FrameDiagnostics::State
 {
     std::mutex mutex;
-    uint64_t next = 1, generation = 1;
+    uint64_t next = 1, generation = 1, latestDisplay = 0;
     size_t count = 0;
     std::array<Entry, capacity> ring{};
 };
@@ -87,20 +87,30 @@ void FrameDiagnostics::Ticket::record(Event event, uint64_t us) const
         if (!row.submit || (us && us < row.submit))
             return;
         row.display = us;
+        if (us > state->latestDisplay)
+            state->latestDisplay = us;
     }
     row.status = event;
+}
+
+uint64_t FrameDiagnostics::latestPresentationUs() const
+{
+    std::lock_guard<std::mutex> lock(state->mutex);
+    return state->latestDisplay;
 }
 
 void FrameDiagnostics::segment()
 {
     std::lock_guard<std::mutex> lock(state->mutex);
     ++state->generation;
+    state->latestDisplay = 0;
 }
 
 void FrameDiagnostics::reset()
 {
     std::lock_guard<std::mutex> lock(state->mutex);
     ++state->generation;
+    state->latestDisplay = 0;
     state->count = 0;
     state->ring.fill({});
 }

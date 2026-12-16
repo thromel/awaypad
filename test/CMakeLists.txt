@@ -113,9 +113,17 @@ if(CHIAKI_ENABLE_GUI)
 		add_executable(chiaki-framestudy framestudy.cpp)
 		target_link_libraries(chiaki-framestudy PRIVATE chiaki-frame-test chiaki-lib Qt6::Concurrent FFMPEG::avcodec FFMPEG::avutil)
 		add_test(NAME framestudy COMMAND chiaki-framestudy)
-	endif()
 
-	if(APPLE)
+		add_executable(chiaki-reorderreplay reorderreplay.c)
+		target_link_libraries(chiaki-reorderreplay PRIVATE chiaki-lib)
+		target_compile_features(chiaki-reorderreplay PRIVATE c_std_11)
+		add_test(NAME reorderreplay COMMAND chiaki-reorderreplay)
+
+		if(Python3_EXECUTABLE)
+			add_test(NAME frameanalysis COMMAND "${Python3_EXECUTABLE}" -B
+				"${CMAKE_CURRENT_SOURCE_DIR}/../script/analyze_frame_study.py" --self-test)
+		endif()
+
 		add_executable(chiaki-videotoolboxframe videotoolboxframe.cpp)
 		target_include_directories(chiaki-videotoolboxframe PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../gui/include")
 		target_link_libraries(chiaki-videotoolboxframe PRIVATE FFMPEG::avutil)

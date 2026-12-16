@@ -322,6 +322,21 @@ CHIAKI_EXPORT bool chiaki_ffmpeg_decoder_attach_timed(ChiakiFfmpegDecoder *decod
 	return true;
 }
 
+CHIAKI_EXPORT bool chiaki_ffmpeg_decoder_observe_video_units(ChiakiFfmpegDecoder *decoder, ChiakiVideoUnitTimingCb cb, void *user)
+{
+	if(!decoder || !decoder->codec_context || !cb)
+		return false;
+	DecoderScratch *scratch = decoder->codec_context->opaque;
+	if(!scratch || !scratch->timings)
+		return false;
+	ChiakiMediaTrace *media = &scratch->timings->sink.media;
+	if(media->unit_cb)
+		return false;
+	media->unit_user = user;
+	media->unit_cb = cb;
+	return true;
+}
+
 CHIAKI_EXPORT ChiakiFfmpegFrame chiaki_ffmpeg_decoder_pull_frame(ChiakiFfmpegDecoder *decoder, int32_t *frames_lost)
 {
 	return chiaki_ffmpeg_decoder_pull_frame_timed(decoder, frames_lost, NULL);

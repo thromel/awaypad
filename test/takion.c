@@ -25,6 +25,58 @@
 #endif
 
 
+typedef struct {
+	ChiakiVideoUnitTiming units[3];
+	size_t count;
+} UnitCapture;
+
+static bool collect_unit(const ChiakiVideoUnitTiming *row, void *user)
+{
+	UnitCapture *capture = user;
+	munit_assert_size(capture->count, <, 3);
+	capture->units[capture->count++] = *row;
+	return capture->count < 3;
+}
+
+static MunitResult test_unit_capture(const MunitParameter params[], void *user)
+{
+	UnitCapture capture = {0};
+	ChiakiMediaTrace trace = { .unit_cb = collect_unit, .unit_user = &capture };
+	ChiakiTakionAVPacket video = { .is_video = true, .packet_index = 65535, .frame_index = 65535,
+			.unit_index = 1, .units_in_frame_total = 3, .units_in_frame_fec = 1 };
+	ChiakiTakionAVPacket audio = {0};
+	ChiakiTakionAVPacket haptics = { .is_haptics = true };
+	chiaki_media_trace_record(&trace, &video, 0, 0);
+	chiaki_media_trace_record(&trace, &audio, 1000, 0);
+	chiaki_media_trace_record(&trace, &haptics, 1010, 0);
+	chiaki_media_trace_record(&trace, &video, 1100, 0);
+	chiaki_media_trace_record(&trace, &video, 1100, 0); // retain duplicates
+	video.packet_index = 1;
+	video.frame_index = 0;
+	video.unit_index = 0;
+	chiaki_media_trace_record(&trace, &video, 1300, 0);
+	chiaki_media_trace_record(&trace, &video, 1330, 0);
+	munit_assert_size(capture.count, ==, 3);
+	munit_assert_uint64(capture.units[0].elapsed_us, ==, 0);
+	munit_assert_uint16(capture.units[0].packet, ==, 0);
+	munit_assert_uint16(capture.units[0].frame, ==, 0);
+	munit_assert_uint16(capture.units[1].unit, ==, 1);
+	munit_assert_uint16(capture.units[1].total, ==, 3);
+	munit_assert_uint16(capture.units[1].fec, ==, 1);
+	munit_assert_uint64(capture.units[2].elapsed_us, ==, 200);
+	munit_assert_uint16(capture.units[2].packet, ==, 2);
+	munit_assert_uint16(capture.units[2].frame, ==, 1);
+	munit_assert_null(trace.unit_cb);
+
+	trace = (ChiakiMediaTrace){ .unit_cb = collect_unit, .unit_user = &capture };
+	capture.count = 0;
+	chiaki_media_trace_record(&trace, &video, 1300, 0);
+	chiaki_media_trace_record(&trace, &video, 1299, 0);
+	chiaki_media_trace_record(&trace, &video, 1400, 0);
+	munit_assert_size(capture.count, ==, 1);
+	return MUNIT_OK;
+}
+
 static MunitResult test_media_trace(const MunitParameter params[], void *user)
 {
 	ChiakiMediaTrace trace = {0};
@@ -496,6 +548,11 @@ static MunitResult test_takion_send_after_receive_error(const MunitParameter par
 }
 
 MunitTest tests_takion[] = {
+	{
+		"/unit_capture",
+		test_unit_capture,
+		NULL, NULL, MUNIT_TEST_OPTION_NONE, NULL
+	},
 	{
 		"/media_trace",
 		test_media_trace,

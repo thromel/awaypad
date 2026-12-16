@@ -56,6 +56,7 @@ set(SOURCE_FILES
 	include/qmlcontroller.h
 	src/qmlcontroller.cpp
 	include/framestudy.h
+	include/videounittrace.h
 	include/framediagnostics.h
 	src/framediagnostics.cpp
 	include/laptopinput.h

@@ -84,6 +84,7 @@ class Stats:
         self.age_sum = self.age_span = 0
         self.span_by_block = Counter()
         self.receive = Counter()
+        self.progress = Counter()
 
     def add(self, records, block):
         prev = None
@@ -164,6 +165,8 @@ class Stats:
         misses = c["skipped"] + c["repeated"]
         distinct = c["presented"] - c["repeated"]
         return {
+            "presentation_confirmed": span > 0,
+            "exposed_without_presentation_ticks": self.progress[0] if self.progress else None,
             "blocks": len(self.span_by_block), "seconds": round(span, 3),
             "seconds_by_block": {k: round(v / SECOND, 3) for k, v in self.span_by_block.items()},
             "video_mbps": round(sum(speed) / len(speed), 3) if speed else None,
@@ -234,6 +237,14 @@ def analyze(root):
     for _, mode, _ in runs:
         modes.setdefault(mode, Stats())
 
+    # Keep skipped submissions in the metrics. The independent display
+    # signal controls the study clock, never which failures get counted.
+    for row in rows(root / "windows.csv"):
+        if row["visible"] == "1" and row["block"] != "8" and "display_progress" in row:
+            if row["display_progress"] not in ("0", "1"):
+                raise ValueError
+            modes[int(row["prediction"])].progress[int(row["display_progress"])] += 1
+
     for (block, mode, ticks), data in segments(root, runs):
         start, end = data[0][1] + SECOND, data[-1][1] - SECOND
         if start >= end:
@@ -280,6 +291,15 @@ def self_test():
         assert all(len(line.split()) == 3 and "private" not in line for line in encoded)
         (root / "frames-002.csv").write_text(header + frame(3, 1210000, segment=2) + frame(4, 4000000, segment=2))
         assert analyze(root)["prediction_on"]["fps"] is None
+        assert a["presentation_confirmed"] and a["exposed_without_presentation_ticks"] is None
+        # A locked session may stay exposed with only zero Metal timestamps.
+        (root / "windows.csv").write_text("elapsed_us,visible,block,prediction,video_mbps,loss,lead_ms,display_progress\n" +
+            "".join(f"{i*SECOND},1,0,1,20,0,950,0\n" for i in range(6)))
+        (root / "frames-001.csv").write_text(header)
+        (root / "frames-002.csv").write_text(header + "".join(frame(i + 1, i * SECOND, "skipped") for i in range(6)))
+        locked = analyze(root)["prediction_on"]
+        assert not locked["presentation_confirmed"] and locked["exposed_without_presentation_ticks"] == 6
+        assert locked["fps"] is None and locked["skipped"] == 4 and locked["skip_pct"] == 100
 
 
 if __name__ == "__main__":

@@ -98,6 +98,7 @@ public:
     void preparationFailed(Timing timing);
     void segment();  // Keep prior measurements but never bridge visibility gaps.
     void reset();    // Forget all samples and invalidate outstanding tickets.
+    uint64_t latestPresentationUs() const;
     Snapshot snapshot() const;
 
 private:

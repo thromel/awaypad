@@ -28,7 +28,7 @@ public:
         if (!stats.open(QIODevice::WriteOnly | QIODevice::NewOnly))
             return;
         directory.setAutoRemove(false);
-        stats.write("elapsed_us,visible,block,prediction,video_mbps,loss,lead_ms\n");
+        stats.write("elapsed_us,visible,block,prediction,video_mbps,loss,lead_ms,display_progress\n");
     }
 
     ~FrameStudy()
@@ -41,6 +41,8 @@ public:
 
     bool ready() const { return stats.isOpen() && !finished; }
 
+    QString unitTracePath() const { return directory.filePath("video-units.csv"); }
+
     static bool predict(int index)
     {
         // AB, BA, BA, AB. End in the user's original enabled mode.
@@ -52,10 +54,13 @@ public:
         if (!ready())
             return;
         const qint64 delta = now - lastTick;
-        if (visible && wasVisible && delta > 0 && delta < 2000000)
+        // Qt can still report an exposed window while the display is locked.
+        const auto display = trace->latestPresentationUs();
+        const bool progress = visible && display > uint64_t(lastTick) && display <= uint64_t(now);
+        if (progress && hadProgress && delta > 0 && delta < 2000000)
             active += delta;
         lastTick = now;
-        wasVisible = visible;
+        hadProgress = progress;
         const bool timeout = now - origin >= 1800000000;
         if (compare && (timeout || active >= blockUs)) {
             const int next = timeout ? blocks : block + 1;
@@ -68,7 +73,8 @@ public:
         const QByteArray row = QByteArray::number(now - origin) + ',' + QByteArray::number(int(visible))
             + ',' + QByteArray::number(block) + ',' + QByteArray::number(int(enabled))
             + ',' + QByteArray::number(mbps) + ',' + QByteArray::number(loss) + ','
-            + QByteArray::number(enabled ? queue.predictionLeadMs() : 0) + '\n';
+            + QByteArray::number(enabled ? queue.predictionLeadMs() : 0) + ','
+            + QByteArray::number(int(progress)) + '\n';
         if (stats.write(row) != row.size() || !stats.flush())
             qWarning("Frame study could not save a timing sample.");
         finished = block >= blocks || (timeout && !compare);
@@ -98,5 +104,5 @@ private:
     std::shared_ptr<FrameDiagnostics> trace;
     qint64 origin, lastTick, lastWrite, active = 0;
     int block = 0, part = 0;
-    bool compare, wasVisible = false, finished = false;
+    bool compare, hadProgress = false, finished = false;
 };

@@ -13,6 +13,7 @@
 #ifdef Q_OS_MACOS
 #include "macWakeSleep.h"
 #include "framestudy.h"
+#include "videounittrace.h"
 #include "videotoolboxframe.h"
 #elif defined(Q_OS_WINDOWS)
 #include "windowsWakeSleep.h"
@@ -77,6 +78,9 @@ public:
             const bool compare = predictGaps && qEnvironmentVariableIntValue("CHIAKI_COMPARE_PACING") == 1;
             study = std::make_unique<FrameStudy>(root, diagnostics, chiaki_time_now_monotonic_us(), compare);
             if (study->ready()) {
+                if (qEnvironmentVariableIntValue("CHIAKI_CAPTURE_REORDER") == 1
+                        && !VideoUnitTrace::attach(stream, stream->GetFfmpegDecoder(), study->unitTracePath()))
+                    qWarning("Video unit timing unavailable.");
                 auto *sample = new QTimer(this);
                 connect(sample, &QTimer::timeout, this, [this, sample, session = QPointer<StreamSession>(stream), predictGaps] {
                     if (!session || !study->ready()) {

@@ -27,6 +27,10 @@ typedef struct chiaki_media_trace_t
 	uint64_t last_media_us;
 	uint64_t pending_media_gap_us;
 	uint64_t pending_wait_us;
+	ChiakiVideoUnitTimingCb unit_cb;
+	void *unit_user;
+	uint64_t unit_origin_us;
+	uint16_t first_packet, first_frame;
 	ChiakiMediaFrame frames[CHIAKI_MEDIA_TRACE_CAPACITY];
 } ChiakiMediaTrace;
 
@@ -34,6 +38,36 @@ static inline void chiaki_media_trace_max(uint64_t *value, uint64_t sample)
 {
 	if(sample > *value)
 		*value = sample;
+}
+
+static inline void chiaki_media_trace_unit(ChiakiMediaTrace *trace, const ChiakiTakionAVPacket *packet, uint64_t received_us)
+{
+	if(!trace->unit_origin_us && !received_us)
+		return;
+	// A hole in our own trace would look like packet loss in the replay.
+	if(!received_us || received_us < trace->last_video_us
+			|| packet->unit_index >= packet->units_in_frame_total
+			|| packet->units_in_frame_fec >= packet->units_in_frame_total)
+	{
+		trace->unit_cb = NULL;
+		return;
+	}
+	if(!trace->unit_origin_us)
+	{
+		trace->unit_origin_us = received_us;
+		trace->first_packet = packet->packet_index;
+		trace->first_frame = packet->frame_index;
+	}
+	const ChiakiVideoUnitTiming row = {
+		.elapsed_us = received_us - trace->unit_origin_us,
+		.packet = (uint16_t)(packet->packet_index - trace->first_packet),
+		.frame = (uint16_t)(packet->frame_index - trace->first_frame),
+		.unit = packet->unit_index,
+		.total = packet->units_in_frame_total,
+		.fec = packet->units_in_frame_fec,
+	};
+	if(!trace->unit_cb(&row, trace->unit_user))
+		trace->unit_cb = NULL;
 }
 
 // An audio packet may end a long silence before video resumes. Carry the
@@ -49,6 +83,9 @@ static inline void chiaki_media_trace_record(ChiakiMediaTrace *trace, const Chia
 	chiaki_media_trace_max(&trace->pending_wait_us, wait_us);
 	if(!packet->is_video)
 		return;
+
+	if(trace->unit_cb)
+		chiaki_media_trace_unit(trace, packet, received_us);
 
 	ChiakiMediaFrame *frame = &trace->frames[packet->frame_index % CHIAKI_MEDIA_TRACE_CAPACITY];
 	// Postponed packets have no timestamp. Keep the entire frame unknown

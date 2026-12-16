@@ -14,8 +14,8 @@ typedef struct
 	ChiakiTakionAVPacket packet;
 } TakionAVPacketEntry;
 
-static inline TakionAVPacketEntry *takion_av_queue_pull(ChiakiReorderQueue *queue, int64_t now_us,
-		int64_t *wait_start_us, uint64_t *skipped)
+static inline TakionAVPacketEntry *takion_av_queue_pull_with_timeout(ChiakiReorderQueue *queue, int64_t now_us,
+		int64_t *wait_start_us, uint64_t *skipped, int64_t timeout_us)
 {
 	*skipped = 0;
 	*wait_start_us = 0;
@@ -43,7 +43,7 @@ static inline TakionAVPacketEntry *takion_av_queue_pull(ChiakiReorderQueue *queu
 	if(first == queue->count)
 		return NULL;
 
-	if(now_us - earliest < TAKION_AV_REORDER_TIMEOUT_US)
+	if(now_us - earliest < timeout_us)
 	{
 		*wait_start_us = earliest;
 		return NULL;
@@ -53,6 +53,12 @@ static inline TakionAVPacketEntry *takion_av_queue_pull(ChiakiReorderQueue *queu
 	queue->begin = queue->seq_num_add(queue->begin, first);
 	queue->count -= first;
 	return chiaki_reorder_queue_pull(queue, NULL, &user) ? user : NULL;
+}
+
+static inline TakionAVPacketEntry *takion_av_queue_pull(ChiakiReorderQueue *queue, int64_t now_us,
+		int64_t *wait_start_us, uint64_t *skipped)
+{
+	return takion_av_queue_pull_with_timeout(queue, now_us, wait_start_us, skipped, TAKION_AV_REORDER_TIMEOUT_US);
 }
 
 #endif

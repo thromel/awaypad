@@ -69,6 +69,13 @@ CHIAKI_EXPORT ChiakiFfmpegFrame chiaki_ffmpeg_decoder_pull_frame(ChiakiFfmpegDec
 CHIAKI_EXPORT bool chiaki_ffmpeg_decoder_attach_timed(ChiakiFfmpegDecoder *decoder, struct chiaki_session_t *session);
 
 /**
+ * Optional single observer. Install after attach_timed and before starting
+ * the session. The callback runs on the receiver thread and returns false
+ * to stop. Its user must remain valid until the session has joined.
+ */
+CHIAKI_EXPORT bool chiaki_ffmpeg_decoder_observe_video_units(ChiakiFfmpegDecoder *decoder, ChiakiVideoUnitTimingCb cb, void *user);
+
+/**
  * Like pull_frame, optionally returning timing for the exact output frame.
  * Writes zero timestamps if disabled, unmatched, or no frame was available.
  */
