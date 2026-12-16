@@ -76,3 +76,7 @@ A clean build of `b458bfa9` with these packaging scripts contained 237 Mach-O fi
 - The eight project, vendored and MoltenVK license files included in this sample are only part of the notice inventory. Check transitive, statically linked and bundled resource dependencies separately.
 
 A local signature check establishes bundle integrity. It does not provide Apple notarization, legal clearance or a test on a second Mac.
+
+## Third-party notices
+
+Run the [local notice inventory](macos-notices.md) on the exact app bundle before preparing a release. Review any gaps in the report and keep the resulting notices with the build.
