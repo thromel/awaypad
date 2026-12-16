@@ -39,7 +39,9 @@ void PSNAccountID::handleAccessTokenResponse(const QString&, const QJsonDocument
 
 void PSNAccountID::handleUserIDResponse(const QString&, const QJsonDocument& response) {
     const auto account = PsnCredentials::account(response.object());
-    if (account.isEmpty() || !pending.save(settings.data(), expectedRefresh, QDateTime::currentDateTime())) {
+    if (!expectedAccount.isEmpty() && !account.isEmpty() && account != expectedAccount.toLatin1()) {
+        emit AccountIDError(tr("This account belongs in a different profile. Switch profiles and sign in again."));
+    } else if (account.isEmpty() || !pending.save(settings.data(), expectedRefresh, QDateTime::currentDateTime())) {
         emit AccountIDError(tr("Could not verify this PSN account. Please try signing in again."));
     } else {
         settings->SetPsnAccountId(account);

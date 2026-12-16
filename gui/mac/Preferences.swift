@@ -222,8 +222,8 @@ struct AwayPadPreferences: View {
             }
             HStack {
                 Button("Advanced…") { model.send("advanced") }
-                    .disabled(dirty || model.sessionActive || model.route != "library")
-                    .help("Open all settings from the console library while disconnected.")
+                    .disabled(dirty || (model.route != "library" && model.route != "stream"))
+                    .help("Open advanced video, network, console and profile settings.")
                 Spacer()
                 if dirty {
                     Button("Revert") { discard() }

@@ -35,9 +35,6 @@ Item {
         if (backToList) root.showMainView();
     }
 
-    function showNativeSignIn() {
-        root.showPSNTokenDialog(false, Chiaki.psnNeedsLogin);
-    }
     readonly property bool preferSeparateStreamSettingsWindows: Chiaki.window.runtimeRendererBackend === 1 && Chiaki.session
     property bool useSeparateStreamSettingsWindows: false
     Material.theme: Material.Dark
@@ -87,6 +84,7 @@ Item {
     }
 
     function openDisplaySettings() {
+        if (nativeDashboard) { Chiaki.nativeSetupRequested("display"); return; }
         useSeparateStreamSettingsWindows = preferSeparateStreamSettingsWindows;
         const loader = useSeparateStreamSettingsWindows ? separateDisplaySettingsLoader : displaySettingsLoader;
         if(loader.status == Loader.Ready)
@@ -106,6 +104,7 @@ Item {
         }
     }
     function openPlaceboSettings() {
+        if (nativeDashboard) { Chiaki.nativeSetupRequested("scaling"); return; }
         if (!displaySettingsRect.opacity && !placeboSettingsRect.opacity && !colorMappingSettingsRect.opacity)
             useSeparateStreamSettingsWindows = preferSeparateStreamSettingsWindows;
         const loader = useSeparateStreamSettingsWindows ? separatePlaceboSettingsLoader : placeboSettingsLoader;
@@ -189,6 +188,7 @@ Item {
     }
 
     function showManualHostDialog() {
+        if (nativeDashboard) { Chiaki.nativeSetupRequested("manual"); return; }
         stack.push(manualHostDialogComponent);
     }
 
@@ -229,18 +229,22 @@ Item {
     }
 
     function showSettingsDialog() {
+        if (nativeDashboard) { Chiaki.nativeSetupRequested("advanced"); return; }
         stack.push(settingsDialogComponent);
     }
 
     function showDisplaySettingsDialog() {
+        if (nativeDashboard) { Chiaki.nativeSetupRequested("display"); return; }
         stack.push(displaySettingsDialogComponent);
     }
 
     function showPlaceboSettingsDialog() {
+        if (nativeDashboard) { Chiaki.nativeSetupRequested("scaling"); return; }
         stack.push(placeboSettingsDialogComponent);
     }
 
     function showPlaceboColorMappingDialog() {
+        if (nativeDashboard) { Chiaki.nativeSetupRequested("color"); return; }
         if(placeboSettingsRect.opacity)
         {
             root.closeDialog();
@@ -265,10 +269,12 @@ Item {
     }
 
     function showProfileDialog() {
+        if (nativeDashboard) { Chiaki.nativeSetupRequested("profiles"); return; }
         stack.push(profileDialogComponent)
     }
 
     function showConsolePinDialog(consoleIndex) {
+        if (nativeDashboard) { Chiaki.nativeSetupRequested("consoles"); return; }
         stack.push(consolePinDialogComponent, {consoleIndex: consoleIndex});
     }
 
@@ -277,6 +283,7 @@ Item {
     }
 
     function showPSNTokenDialog(psnurl, expired) {
+        if (nativeDashboard) { Chiaki.nativeSetupRequested("signIn"); return; }
         stack.push(psnTokenDialogComponent, {psnurl: psnurl, expired: expired});
     }
 
@@ -584,6 +591,7 @@ Item {
                 Chiaki.stopAutoConnect();
                 root.showMainView();
             }
+            if (root.nativeDashboard) return;
             root.showConfirmDialog(qsTr("Verify the renamed PS5?"),
                 qsTr("PSN found one PS5 with a different name. Only continue if you renamed your PS5.\nConnecting may wake it. %1 will verify the hardware address before streaming. Your registration stays unchanged.")
                     .arg(Qt.platform.os === "osx" ? "AwayPad" : "chiaki-ng"),
@@ -597,6 +605,7 @@ Item {
         }
 
         function onRegistDialogRequested(host, ps5, duid) {
+            if (root.nativeDashboard) return;
             if(!duid)
                 showRegistDialog(host, ps5);
             else

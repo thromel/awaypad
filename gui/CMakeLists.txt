@@ -176,6 +176,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND CMAKE_OSX_DEPLOYMENT_TARGET VERSION_G
 		add_subdirectory(mac)
 		target_sources(chiaki PRIVATE
 			include/macdashboard.h src/macdashboard.cpp
+			include/macadvanced.h src/macadvanced.cpp include/macsetupvalidation.h src/macsetup.cpp
 			include/macpreferences.h src/macpreferences.cpp)
 		target_compile_definitions(chiaki PRIVATE AWAYPAD_NATIVE_UI=1)
 		# Keep the existing C++ link flags and deployment target.

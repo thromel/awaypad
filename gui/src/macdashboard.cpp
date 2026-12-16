@@ -57,6 +57,7 @@ MacDashboard::MacDashboard(QmlMainWindow *window, QmlBackend *backend, QObject *
         wakeFailed = true;
         updates.start();
     });
+    initSetup();
     metrics.setInterval(1000);
     connect(&metrics, &QTimer::timeout, this, &MacDashboard::sendMetrics);
     refresh();
@@ -213,6 +214,18 @@ void MacDashboard::dispatch(const QString &action, const QJsonObject &args)
     const auto page = route();
     auto *session = backend->qmlSession();
     auto invoke = [this](const char *method) { QMetaObject::invokeMethod(root, method); };
+    if (action == "setup") {
+        handleSetup(args);
+        return;
+    }
+    if (!setupPage.isEmpty() && action != "settingsVisibility" && action != "hudVisibility"
+            && action != "refreshTimings" && action != "snapshot")
+        return;
+    if (action == "advanced" || action == "profiles" || action == "manual" || action == "signIn" || action == "pair") {
+        if (!session || (action == "advanced" && page == "stream"))
+            openSetup(action);
+        return;
+    }
     if (action == "settingsVisibility") {
         settingsVisible = args.value("visible").toBool() && page == "stream";
         blockInput(settingsVisible || metrics.isActive());
@@ -269,18 +282,10 @@ void MacDashboard::dispatch(const QString &action, const QJsonObject &args)
             invoke("cancelNativeConnection");
         else if (action == "retry" && !backend->psnBusy())
             invoke("retryNativeConnection");
-        else if (action == "signIn" && !session && !backend->psnBusy())
-            invoke("showNativeSignIn");
         else if (action == "refresh" && !session && !backend->psnBusy())
             backend->refreshPsnToken();
         else if (page == "library" && !session) {
-            if (action == "advanced")
-                invoke("showSettingsDialog");
-            else if (action == "manual")
-                invoke("showManualHostDialog");
-            else if (action == "profiles")
-                invoke("showProfileDialog");
-            else if (action == "discovery")
+            if (action == "discovery")
                 backend->setDiscoveryEnabled(!backend->discoveryEnabled());
             else if (action == "connect" || action == "wake") {
                 const int index = args.value("index").toInt(-1);

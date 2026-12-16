@@ -84,10 +84,17 @@ int main(int argc, char **argv)
     respond(invalidAccount, "handleUserIDResponse", {});
     check(!writes, "invalid account leaves old credentials intact");
 
+    PSNAccountID differentAccount(&profile);
+    differentAccount.requireAccount(PsnCredentials::account({{"user_id", "2"}}));
+    respond(differentAccount, "handleAccessTokenResponse", access);
+    respond(differentAccount, "handleUserIDResponse", account);
+    check(!writes, "another account cannot replace this profile's credentials");
+
     PSNAccountID login(&profile);
+    login.requireAccount(PsnCredentials::account(account));
     respond(login, "handleAccessTokenResponse", access);
     respond(login, "handleUserIDResponse", account);
-    check(writes == 4 && lookups == 3, "verified login saves all fields");
+    check(writes == 4 && lookups == 4, "verified login saves all fields");
 
     PSNToken refresh(&profile);
     respond(refresh, "handleAccessTokenResponse", access);

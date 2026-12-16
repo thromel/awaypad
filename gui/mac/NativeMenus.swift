@@ -60,7 +60,10 @@ final class NativeMenus: NSObject, NSMenuItemValidation {
         }
         library.addItem(.separator())
         library.addItem(item("Refresh PSN Hosts", "refresh", "r"))
+        library.addItem(item("Sign In to PSN…", "signIn"))
+        library.addItem(item("Pair Console…", "pair"))
         library.addItem(item("Add Console Manually…", "manual"))
+        library.addItem(item("Advanced Settings…", "advanced"))
         library.addItem(item("Profiles…", "profiles"))
         library.addItem(item("Cancel Connection", "cancel"))
 
@@ -74,6 +77,16 @@ final class NativeMenus: NSObject, NSMenuItemValidation {
         stream.addItem(item("Frame Diagnostics…", "diagnostics"))
         stream.addItem(.separator())
         stream.addItem(item("Disconnect and Leave Console Awake…", "confirmDisconnect", "d", [.shift, .command]))
+
+        // AppKit routes editing commands through the first responder, including
+        // the secure PSN redirect field. The shell never reads the clipboard.
+        if !bar.items.contains(where: { $0.submenu?.items.contains(where: { $0.action == #selector(NSText.paste(_:)) }) == true }) {
+            let edit = addMenu("Edit", to: bar, at: 2)
+            edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+            edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+            edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+            edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        }
     }
 
     private func addMenu(_ title: String, to bar: NSMenu, at index: Int) -> NSMenu {
@@ -111,7 +124,7 @@ final class NativeMenus: NSObject, NSMenuItemValidation {
         case "refresh":
             item.title = model.signedIn && !model.needsLogin ? "Refresh PSN Hosts" : "Sign In to PSN…"
             return library && !model.busy
-        case "manual", "profiles": return library && !model.busy && !model.preview
+        case "manual", "profiles", "pair", "signIn", "advanced": return library && !model.busy
         case "cancel": return model.connecting || (library && model.canCancel)
         default: return false
         }

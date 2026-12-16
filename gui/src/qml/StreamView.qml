@@ -1288,6 +1288,7 @@ Item {
         }
 
         function onSessionPinDialogRequested() {
+            if (root.nativeDashboard) { menuController.close(); return; }
             if (sessionPinDialog.opened || separateSessionPinWindow.visible)
                 return;
             menuController.close();

@@ -81,7 +81,46 @@ struct DashboardTests {
         try render(Dashboard(model: preview), .aqua, 820, 540, "Connection", output)
         preview.apply(["route": "library", "preferences": preview.preferences])
         try render(Dashboard(model: preview), .aqua, 900, 610, "Welcome", output)
-        print("Native dashboard actions, selection, stale rows and ten offline layouts passed.")
+        let sampleFields = ConsoleSetup.sample("advanced")["fields"] as! [[String: Any]]
+        let options = sampleFields.compactMap(AdvancedOption.init)
+        let preset = AdvancedPreset(options: options)
+        let encoded = String(decoding: preset.data, as: UTF8.self)
+        precondition(!encoded.contains("decoder") && !encoded.contains("streamerMode"))
+        let roundTrip = try AdvancedPreset.changes(preset.data, options: options)
+        precondition(roundTrip.isEmpty)
+        let invalid = Data(#"{"awayPadPreset":1,"values":{"psnAccountId":1}}"#.utf8)
+        precondition((try? AdvancedPreset.changes(invalid, options: options)) == nil)
+        let outOfRange = Data(#"{"awayPadPreset":1,"values":{"displayTargetPeak":999999}}"#.utf8)
+        precondition((try? AdvancedPreset.changes(outOfRange, options: options)) == nil)
+        let changed = Data(#"{"awayPadPreset":1,"values":{"vSyncEnabled":false}}"#.utf8)
+        let review = try AdvancedPreset.changes(changed, options: options)
+        precondition(review.count == 1 && review["vSyncEnabled"] as? Bool == false)
+        let form = ConsoleSetup(ConsoleSetup.sample("signIn"), preview: true)
+        form.dispatch = { _ in preconditionFailure("Offline setup must never contact the backend") }
+        form.submit("browser")
+        precondition(!form.busy && !form.message.isEmpty)
+        precondition(ConsoleSetup.digits("0000", count: 4) && !ConsoleSetup.digits("123x", count: 4))
+        let real = ConsoleSetup(["page": "signIn", "id": 91], preview: false)
+        var submitted = 0
+        real.dispatch = { data in
+            precondition(data["op"] as? String == "browser" && data["id"] as? Int == 91)
+            submitted += 1
+        }
+        real.submit("browser")
+        real.submit("browser")
+        real.status(["id": 90, "busy": false])
+        precondition(submitted == 1 && real.busy)
+        real.status(["id": 91, "busy": false])
+        precondition(!real.busy)
+        for page in ["signIn", "manual", "pair", "pin", "rename", "profiles", "advanced"] {
+            let fixture = ConsoleSetup(ConsoleSetup.sample(page), preview: true)
+            if fixture.advanced || page == "profiles" {
+                try render(AdvancedSettings(setup: fixture), .darkAqua, 850, 610, page, output)
+            } else {
+                try render(ConsoleSetupView(setup: fixture), .aqua, 565, 540, page, output)
+            }
+        }
+        print("Native dashboard actions, setup isolation, stale rows and seventeen offline layouts passed.")
     }
 
     @MainActor
@@ -100,6 +139,8 @@ struct DashboardTests {
         menus.install()
         menus.install()
         precondition(bar.items.filter { $0.submenu?.title == "Library" }.count == 1)
+        let edit = bar.items.first { $0.submenu?.title == "Edit" }!.submenu!
+        precondition(edit.items.contains { $0.action == #selector(NSText.paste(_:)) && $0.keyEquivalent == "v" })
         let stream = bar.items.first { $0.submenu?.title == "Stream" }!.submenu!
         let disconnect = stream.items.first { $0.representedObject as? String == "confirmDisconnect" }!
         precondition(disconnect.keyEquivalent == "d")

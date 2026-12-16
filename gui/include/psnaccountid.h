@@ -35,6 +35,7 @@ public:
 
     void GetPsnAccountId(QString redirectCode);
     void cancel() { settings.clear(); }
+    void requireAccount(const QString &account) { expectedAccount = account; }
 
 
 signals:
@@ -46,6 +47,7 @@ private:
     QString basicAuthHeader;
     QPointer<Settings> settings;
     QString expectedRefresh;
+    QString expectedAccount;
 
     PsnCredentials::Tokens pending;
 

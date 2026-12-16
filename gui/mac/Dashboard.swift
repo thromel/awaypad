@@ -74,6 +74,7 @@ struct Dashboard: View {
                         .help("Refresh PSN Hosts (⌘R)").labelStyle(.iconOnly)
                 }
                 Menu {
+                    Button("Pair console…") { model.send("pair") }
                     Button("Add console manually…") { model.send("manual") }
                     Button(model.discovery ? "Pause local discovery" : "Resume local discovery") {
                         model.send("discovery")

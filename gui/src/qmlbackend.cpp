@@ -352,7 +352,17 @@ QmlRegist::QmlRegist(const ChiakiRegistInfo &regist_info, uint32_t log_mask, QOb
     : QObject(parent)
 {
     chiaki_log_init(&chiaki_log, log_mask, &QmlRegist::log_cb, this);
-    chiaki_regist_start(&chiaki_regist, &chiaki_log, &regist_info, &QmlRegist::regist_cb, this);
+    started = chiaki_regist_start(&chiaki_regist, &chiaki_log, &regist_info, &QmlRegist::regist_cb, this) == CHIAKI_ERR_SUCCESS;
+    if (!started)
+        QTimer::singleShot(0, this, [this] { emit failed(); deleteLater(); });
+}
+
+QmlRegist::~QmlRegist()
+{
+    if (started) {
+        chiaki_regist_stop(&chiaki_regist);
+        chiaki_regist_fini(&chiaki_regist);
+    }
 }
 
 void QmlRegist::log_cb(ChiakiLogLevel level, const char *msg, void *user)
@@ -1638,7 +1648,12 @@ void QmlBackend::finishAutoRegister(const ChiakiRegisteredHost &host)
         emit error(tr("PS4 Console Not Main"), tr("Can't proceed...%1 is not your main PS4 console in PSN").arg(regist_dialog_server.discovery_host.host_name));
         return;
     }
-    settings->AddRegisteredHost(host);
+    const RegisteredHost paired(host);
+    if (settings->GetRegisteredHostRegistered(paired.GetServerMAC())) {
+        emit error(tr("Already paired"), tr("Your existing console registration was kept."));
+        return;
+    }
+    settings->AddRegisteredHost(paired);
     setConnectState(PsnConnectState::RegistrationFinished);
     updatePsnHosts();
 }

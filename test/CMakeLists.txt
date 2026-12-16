@@ -110,6 +110,12 @@ if(CHIAKI_ENABLE_GUI)
 	add_test(NAME presentationqueue COMMAND chiaki-presentationqueue)
 
 	if(APPLE)
+		add_executable(chiaki-macsetup macsetup.cpp)
+		target_include_directories(chiaki-macsetup PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../gui/include")
+		target_link_libraries(chiaki-macsetup PRIVATE Qt6::Core Qt6::Network)
+		target_compile_features(chiaki-macsetup PRIVATE cxx_std_17)
+		add_test(NAME macsetup COMMAND chiaki-macsetup)
+
 		add_executable(chiaki-macpreferences macpreferences.cpp)
 		target_include_directories(chiaki-macpreferences PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../gui/include")
 		target_link_libraries(chiaki-macpreferences PRIVATE Qt6::Core chiaki-lib)

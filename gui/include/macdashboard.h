@@ -2,6 +2,9 @@
 #pragma once
 
 #include <QObject>
+#include <QPointer>
+class QmlRegist;
+class Settings;
 #include <QJsonObject>
 #include <QTimer>
 #include <QVariant>
@@ -30,6 +33,17 @@ private:
     int revision = 0;
     bool wakeFailed = false;
     bool settingsVisible = false;
+    void initSetup();
+    void openSetup(const QString &page, bool discovered = false);
+    void handleSetup(const QJsonObject &args);
+    void finishSetup(const QString &notice = {});
+    void setupMessage(const QString &notice, bool busy = false);
+    QString setupPage, setupAddress, loginState, renameCandidate, deferredSetup;
+    int setupID = 0;
+    QPointer<Settings> setupProfile;
+    QPointer<QmlRegist> pairing;
+    QVariantList setupHosts, setupHidden;
+    bool automaticPairing = false, signingIn = false;
     QString route() const;
     void refresh(const QString &notice = {});
     void sendMetrics();

@@ -39,6 +39,7 @@ class QmlRegist : public QObject
 public:
     QmlRegist(const ChiakiRegistInfo &regist_info, uint32_t log_mask, QObject *parent = nullptr);
 
+    ~QmlRegist() override;
 signals:
     void log(ChiakiLogLevel level, const QString &msg);
     void failed();
@@ -49,7 +50,8 @@ private:
     static void regist_cb(ChiakiRegistEvent *event, void *user);
 
     ChiakiLog chiaki_log;
-    ChiakiRegist chiaki_regist;
+    ChiakiRegist chiaki_regist{};
+    bool started = false;
 };
 
 class PsnConnectionWorker : public QObject
@@ -273,6 +275,7 @@ signals:
 
     void error(const QString &title, const QString &text);
     void sessionError(const QString &title, const QString &text);
+    void nativeSetupRequested(const QString &page);
     void sessionPinDialogRequested();
     void sessionStopDialogRequested();
     void registDialogRequested(const QString &host, bool ps5, const QString &duid);
@@ -280,6 +283,7 @@ signals:
     void psnLoginAccountIdError(const QString &error);
 
 private:
+    friend class MacDashboard;
     struct DisplayServer {
         bool valid = false;
 

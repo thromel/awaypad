@@ -16,6 +16,8 @@ private final class NativeShell: NSObject, NSWindowDelegate {
     weak var parent: NSView?
     private var preferences: NSWindow?
     private var diagnostics: NSWindow?
+    private var setupWindow: NSWindow?
+    private var setup: ConsoleSetup?
     private var confirmation: NSAlert?
     private var monitor: Any?
     private var callback: EngineAction?
@@ -48,8 +50,20 @@ private final class NativeShell: NSObject, NSWindowDelegate {
     }
 
     func apply(_ values: [String: Any]) {
+        if let data = values["setup"] as? [String: Any] {
+            showSetup(data)
+            return
+        }
+        if let data = values["setupStatus"] as? [String: Any] {
+            setup?.status(data)
+            return
+        }
+        if let id = values["closeSetup"] as? Int {
+            if setup?.id == id { dismissSetup() }
+            return
+        }
         if let navigation = values["navigation"] as? String {
-            guard parent?.window?.isKeyWindow == true, preferences == nil, diagnostics == nil,
+            guard parent?.window?.isKeyWindow == true, preferences == nil, diagnostics == nil, setup == nil,
                   confirmation == nil else { return }
             model.navigate(navigation)
             return
@@ -132,6 +146,7 @@ private final class NativeShell: NSObject, NSWindowDelegate {
     }
 
     func toggleMenu() {
+        if let setupWindow { setupWindow.makeKeyAndOrderFront(nil); return }
         guard let window = parent?.window, window.attachedSheet == nil,
               model.preview || model.route == "stream" else { return }
         hud.attach(to: window)
@@ -139,12 +154,12 @@ private final class NativeShell: NSObject, NSWindowDelegate {
     }
 
     private func updateInputBlock() {
-        let visible = preferences != nil || diagnostics != nil || confirmation != nil
+        let visible = preferences != nil || diagnostics != nil || confirmation != nil || setup != nil
         forward("settingsVisibility", ["visible": visible])
     }
 
     private func confirmDisconnect() {
-        guard let window = parent?.window, window.attachedSheet == nil, confirmation == nil,
+        guard setupWindow == nil, let window = parent?.window, window.attachedSheet == nil, confirmation == nil,
               model.preview || (model.route == "stream" && model.sessionActive) else { return }
         hud.detach()
         let alert = NSAlert()
@@ -202,9 +217,54 @@ private final class NativeShell: NSObject, NSWindowDelegate {
         diagnostics?.makeKeyAndOrderFront(nil)
     }
 
+    private func dismissSetup() {
+        let window = setupWindow
+        setup?.dispatch = nil
+        setup = nil
+        setupWindow = nil
+        window?.delegate = nil
+        window?.close()
+        updateInputBlock()
+    }
+
+    private func showSetup(_ data: [String: Any]) {
+        dismissSetup()
+        hud.detach()
+        let form = ConsoleSetup(data, preview: model.preview)
+        setup = form
+        form.dispatch = { [weak self] args in
+            guard let self else { return }
+            if self.model.preview { self.dismissSetup() }
+            else { self.forward("setup", args) }
+        }
+        let window: NSWindow
+        if form.advanced || form.page == "profiles" {
+            window = makePanel(title: form.title, content: AdvancedSettings(setup: form))
+            if form.advanced {
+                window.contentMinSize = NSSize(width: 740, height: 440)
+                window.setContentSize(NSSize(width: 850, height: 610))
+            } else { window.setContentSize(NSSize(width: 550, height: 460)) }
+        } else {
+            window = makePanel(title: form.title, content: ConsoleSetupView(setup: form))
+            window.contentMinSize = NSSize(width: 490, height: 320)
+            let heights = ["pin": 340, "rename": 340, "manual": 400, "signIn": 480, "pair": 555]
+            window.setContentSize(NSSize(width: 565, height: CGFloat(heights[form.page] ?? 500)))
+        }
+        window.collectionBehavior.insert(.fullScreenAuxiliary)
+        window.center()
+        setupWindow = window
+        updateInputBlock()
+        window.makeKeyAndOrderFront(nil)
+    }
+
     func windowWillClose(_ notification: Notification) {
         guard let closed = notification.object as? NSWindow else { return }
-        if closed === preferences { preferences = nil }
+        if closed === setupWindow {
+            if let id = setup?.id { forward("setup", ["op": "cancel", "id": id]) }
+            setup?.dispatch = nil
+            setup = nil
+            setupWindow = nil
+        } else if closed === preferences { preferences = nil }
         else if closed === diagnostics { diagnostics = nil }
         else { return }
         closed.delegate = nil
@@ -213,6 +273,10 @@ private final class NativeShell: NSObject, NSWindowDelegate {
     }
 
     private func handle(_ command: String, _ payload: [String: Any]) {
+        if let setupWindow, !["settingsVisibility", "hudVisibility", "closeSettings", "closeDiagnostics"].contains(command) {
+            setupWindow.makeKeyAndOrderFront(nil)
+            return
+        }
         switch command {
         case "settings":
             forward("snapshot", [:])
@@ -233,7 +297,11 @@ private final class NativeShell: NSObject, NSWindowDelegate {
         case "closeDiagnostics":
             diagnostics?.close()
             return
-        case "advanced", "laptop":
+        case "advanced", "pair", "manual", "signIn", "profiles":
+            if let setupWindow { setupWindow.makeKeyAndOrderFront(nil); return }
+            preferences?.close()
+            if model.preview { showSetup(ConsoleSetup.sample(command)); return }
+        case "laptop":
             preferences?.close()
         case "previewHUD":
             if model.preview { toggleMenu() }
@@ -299,6 +367,7 @@ private final class NativeShell: NSObject, NSWindowDelegate {
         callback = nil
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
+        dismissSetup()
         menus.uninstall()
         hud.detach()
         cancelConfirmation()
