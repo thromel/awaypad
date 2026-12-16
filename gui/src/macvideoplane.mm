@@ -18,6 +18,30 @@ bool verifyMetal()
     return enabled;
 }
 
+}
+
+// A view-linked refresh preference follows the window across displays.
+// Keep submission independent of display callbacks to avoid waiting a tick.
+API_AVAILABLE(macos(14.0))
+@interface ChiakiRefreshMonitor : NSObject
+- (void)tick:(CADisplayLink *)link;
+@end
+
+@implementation ChiakiRefreshMonitor {
+    CFTimeInterval lastReport;
+}
+- (void)tick:(CADisplayLink *)link
+{
+    if (!verifyMetal() || link.timestamp - lastReport < 1.0)
+        return;
+    lastReport = link.timestamp;
+    const double interval = link.targetTimestamp - link.timestamp;
+    if (interval > 0)
+        std::fprintf(stderr, "[metal] refresh %.2f\n", 1.0 / interval);
+}
+@end
+
+namespace {
 struct PlaneState
 {
     explicit PlaneState(id<MTLDevice> device)
@@ -26,7 +50,9 @@ struct PlaneState
     MetalVideo renderer;
     id<MTLCommandQueue> commands;
     CAMetalLayer *layer = nil;
-    dispatch_queue_t worker = dispatch_queue_create("chiaki.metal.video", DISPATCH_QUEUE_SERIAL);
+    CADisplayLink *refresh = nil;
+    dispatch_queue_t worker = dispatch_queue_create("chiaki.metal.video",
+            dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0));
     dispatch_semaphore_t available = dispatch_semaphore_create(2);
     std::atomic<uint64_t> generation{0};
     // Only accessed on the main thread.
@@ -40,6 +66,8 @@ struct PlaneState
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
         layer.hidden = hidden;
+        if (@available(macOS 14.0, *))
+            refresh.paused = hidden;
         if (verifyMetal())
             std::fprintf(stderr, "[metal] visible %d\n", !hidden);
         [CATransaction commit];
@@ -102,12 +130,25 @@ MacVideoPlane::MacVideoPlane(void *nativeView, std::function<void()> onFailure)
     CGColorSpaceRelease(color);
     state->layer = layer;
     [view.layer addSublayer:layer];
+    if (@available(macOS 14.0, *)) {
+        if (!std::getenv("CHIAKI_DISABLE_HIGH_REFRESH")) {
+            CADisplayLink *link = [view displayLinkWithTarget:[ChiakiRefreshMonitor new] selector:@selector(tick:)];
+            link.paused = YES;
+            link.preferredFrameRateRange = CAFrameRateRangeMake(60, 120, 120);
+            [link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+            state->refresh = link;
+        }
+    }
 }
 
 MacVideoPlane::~MacVideoPlane()
 {
     if (auto state = impl->state) {
         hide();
+        if (@available(macOS 14.0, *)) {
+            [state->refresh invalidate];
+            state->refresh = nil;
+        }
         state->failure = {};
         [state->layer removeFromSuperlayer];
     }
@@ -179,6 +220,7 @@ bool MacVideoPlane::submit(const AVFrame *frame, int mode, float zoom, bool high
         return false;
     }
     const uint64_t generation = state->generation.load();
+    const CFTimeInterval submitted = verifyMetal() ? CACurrentMediaTime() : 0;
     dispatch_async(state->worker, ^{
         @autoreleasepool {
             AVFrame *source = copy;
@@ -195,7 +237,8 @@ bool MacVideoPlane::submit(const AVFrame *frame, int mode, float zoom, bool high
             }
             if (verifyMetal()) {
                 [drawable addPresentedHandler:^(id<MTLDrawable> presented) {
-                    std::fprintf(stderr, "[metal] presented %.6f\n", presented.presentedTime);
+                    std::fprintf(stderr, "[metal] presented %.6f\n[metal] latency %.6f %.6f\n",
+                            presented.presentedTime, submitted, presented.presentedTime);
                 }];
             }
             [command presentDrawable:drawable];
