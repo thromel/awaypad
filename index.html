@@ -606,8 +606,15 @@
 <h1 id="awaypad">AwayPad<a class="headerlink" href="#awaypad" title="Permanent link">&para;</a></h1>
 <p><strong>Home console. Away game.</strong></p>
 <p>Play your PS5 on an Apple Silicon Mac over PlayStation Network (PSN). AwayPad sends compatible video frames straight from VideoToolbox to Metal. If the picture stutters, frame diagnostics can show where the delay first appeared.</p>
+<div class="awaypad-download">
+  <a href="https://github.com/thromel/awaypad/releases/download/awaypad-1.10.1-preview.1/AwayPad-1.10.1-preview.1-macOS-arm64.dmg">Download AwayPad for Mac</a>
+  <span>1.10.1 Preview 1 · Apple Silicon · macOS 27.2+ · 218 MB</span>
+</div>
+
+<p>This preview is signed ad hoc and hasn’t been notarized by Apple. macOS may block it. <a href="https://github.com/thromel/awaypad/releases/tag/awaypad-1.10.1-preview.1">Read the release notes</a>.</p>
 <p><a href="#build-the-app">Build the app</a> · <a href="#configure-metal">Configure Metal</a> · <a href="#metal-vs-vulkan">Playback results</a></p>
 <p><strong>Already using chiaki-ng?</strong> AwayPad shares your saved profile, settings and console registrations. Keep your original installation and quit it before opening AwayPad. Auto-connect can wake your PS5.</p>
+<p>To install the preview, open the disk image, drag <strong>AwayPad</strong> to <strong>Applications</strong> and eject the disk. Then <a href="#configure-metal">configure Metal</a>.</p>
 <h2 id="build-the-app">Build the app<a class="headerlink" href="#build-the-app" title="Permanent link">&para;</a></h2>
 <p>Use a native ARM64 shell on an Apple Silicon Mac with Xcode Command Line Tools, Homebrew and Python 3.10 or newer. Clone AwayPad and install its dependencies, including Qt WebEngine for the packaged app.</p>
 <div class="highlight"><pre><span></span><code>git<span class="w"> </span>clone<span class="w"> </span>--recurse-submodules<span class="w"> </span>https://github.com/thromel/awaypad.git
@@ -629,7 +636,7 @@ brew<span class="w"> </span>install<span class="w"> </span>cmake<span class="w">
 ./script/test_macos_playback.sh
 </code></pre></div>
 <h2 id="configure-metal">Configure Metal<a class="headerlink" href="#configure-metal" title="Permanent link">&para;</a></h2>
-<p>Quit any running copy of AwayPad or chiaki-ng. Open the app you just built.</p>
+<p>Quit any running copy of AwayPad or chiaki-ng. Open <strong>AwayPad</strong> from <strong>Applications</strong>. If you built it from source, launch the packaged app from your checkout with this command.</p>
 <div class="highlight"><pre><span></span><code>open<span class="w"> </span><span class="s2">"</span><span class="k">$(</span>cat<span class="w"> </span>build/packaged-path<span class="k">)</span><span class="s2">"</span>
 </code></pre></div>
 <p>For first-time setup, turn on <strong>Settings → System → Remote Play → Enable Remote Play</strong> on your PS5 and follow the <a href="https://chiaki-ng.github.io/chiaki-ng/setup/configuration/">upstream console registration steps</a>. If your console is already registered, use its saved entry.</p>
