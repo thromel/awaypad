@@ -20,15 +20,7 @@ brew install cmake ninja pkgconf python qt@6 qtwebengine ffmpeg opus openssl@3 \
 
 ### Prepare MoltenVK
 
-The Vulkan fallback needs a signed ARM64-compatible `libMoltenVK.dylib` and its matching `MoltenVK_icd.json`. If you already have both in `/Applications/chiaki-ng.app/Contents/Resources/vulkan/icd.d`, skip to [Compile and package](#compile-and-package).
-
-Otherwise, download the [MoltenVK macOS archive](https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-macos.tar) used by the [macOS build workflow](https://github.com/thromel/chiaki-ng/blob/main/.github/workflows/build-macos-arm.yml). With the archive in Downloads, run these commands from the repository root.
-
-```sh
-mkdir -p build/deps
-tar -xf "$HOME/Downloads/MoltenVK-macos.tar" -C build/deps
-export CHIAKI_MOLTENVK_DIR="$PWD/build/deps/MoltenVK/MoltenVK/dynamic/dylib/macOS"
-```
+The build downloads the pinned Khronos MoltenVK v1.4.2 archive, checks its SHA-256 and stages the ARM64 driver for the Vulkan fallback. No existing copy of Chiaki is required. See [Mac packaging](macos-packaging.md) for offline inputs, relocation checks and local disk images.
 
 ### Compile and package
 
@@ -104,11 +96,21 @@ On macOS, open **Settings → Audio/Wifi → Frame Diagnostics** or the **Frame 
 Press **⌘⇧L** and open **Frame diagnostics** to inspect or export the latest 4,096 frames. The current history is also available after disconnect in the same app until the next session, profile switch, disabling recording while idle or quitting. Export before reconnecting. Opening a menu interrupts native presentation, so the next sample starts a new segment.
 
 - **Export timing CSV** saves relative microseconds, local frame and segment numbers, recovery flags, outcomes and gap stages. There are no network addresses, console identifiers, account data, key presses or video in the export. Empty timestamps mean unavailable.
-- The first timestamp is when the video receiver sees the first packet after transport reordering and decryption. A packet arrival gap alone cannot distinguish a console pause from network or receive-thread delays. The decoder output timestamp includes consumer scheduling.
+- **received_us** is the first valid video datagram observed by the app for that frame, timed as the receive call returns. **packet_us** is the first packet delivered to the video receiver after transport reordering. The difference can include parsing, decryption, scheduling and reorder delay. The decoder output timestamp includes consumer scheduling.
+- **max_video_gap_us** covers gaps between video packets. **max_media_gap_us** also includes audio. A long video gap with audio still arriving narrows the search. If both stall, **max_receive_wait_us** shows how long the longest successful receive took, including thread scheduling. These are app observations. They cannot tell whether packets were held by the console, the network or macOS.
+- **frames_lost** counts losses reported before decoding. **decoder_discarded** counts decoder output replaced or discarded before delivery. The summary separates these from queue discards, Metal drops, zero presentation timestamps and duplicate display timestamps. Only distinct display times contribute to fps.
 - Compare planned and actual release times with queue arrival to separate intentional delay from a late wakeup. Only native Metal supplies GPU and display timestamps. The fallback renderer gets its own outcome. A zero presentation timestamp counts as skipped.
 - A label marks the first stage where a long interval was observed. Missing frames, incomplete timings or overlapping delays can produce **unknown**. None of these intervals measure button-to-screen latency.
 
 **Predict recurring gaps** stays enabled by default. It can briefly hold frames for up to 50 ms. Switch it off before the next connection to compare immediate release while keeping Metal eligible. For a fair comparison, use the same stream settings, display, VSync and video preset. Confirm **Metal** in the overlay on both runs.
+
+For a controlled run, follow the [frame study guide](macos-frame-study.md). The comparison is optional and never writes a playback preference.
+
+## Connect or disconnect
+
+When opening a saved PS5, watch the connection message for sign-in, console lookup, network setup and the first video frame. An empty result, disabled Remote Play and a name mismatch have different remedies. **Retry** checks again without deleting a registration. If sign-in is requested, complete it personally in the PSN sign-in flow.
+
+Open the stream menu with **⌘O** and choose **Disconnect** to end Remote Play and leave the console awake. After the Mac wakes with a previously active PSN session, Chiaki waits for networking before attempting the same console up to three times. Cancelling stops the retry sequence.
 
 ## Reconnect a renamed PS5
 
