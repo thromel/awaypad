@@ -5458,7 +5458,7 @@ void QmlMainWindow::scheduleUpdate(bool force, UpdateRequestReason reason)
          reason == UpdateRequestReason::RenderRequested);
     if (ui_priority) {
         if (render_active.loadAcquire() != 0 || deferred_present_in_flight.loadAcquire() != 0)
-            ui_priority_update_pending.storeRelease(1);
+            presentation_wait.interrupt();
         force = true;
     }
 
@@ -5613,11 +5613,9 @@ bool QmlMainWindow::throttleFramePresentation(double interval_s)
         next_frame_target_us = 0;
     last_throttle_interval_s = interval_s;
 
+    const auto wait_start = PresentationWait::Clock::now();
     const uint64_t now_us = chiaki_time_now_monotonic_us();
-    if (!next_frame_target_us)
-        next_frame_target_us = now_us + interval_us;
-    while (next_frame_target_us <= now_us)
-        next_frame_target_us += interval_us;
+    next_frame_target_us = PresentationWait::nextTarget(next_frame_target_us, now_us, interval_us);
     const qint64 swap_to_start_gap_estimate_us = this->swap_to_start_gap_estimate_us.loadAcquire();
     const qint64 start_frame_block_estimate_us = this->start_frame_block_estimate_us.loadAcquire();
     const qint64 render_submit_estimate_us = this->render_submit_estimate_us.loadAcquire();
@@ -5641,14 +5639,8 @@ bool QmlMainWindow::throttleFramePresentation(double interval_s)
                                static_cast<qint64>(extra_lead_us),
                                target_wakeup_us > now_us);
 
-    uint64_t wait_us = target_wakeup_us > now_us ? (target_wakeup_us - now_us) : 0;
-    while (wait_us > 0 && ui_priority_update_pending.loadAcquire() == 0) {
-        const uint64_t sleep_us = qMin<uint64_t>(wait_us, 1000);
-        QThread::usleep(static_cast<unsigned long>(sleep_us));
-        const uint64_t after_sleep_us = chiaki_time_now_monotonic_us();
-        wait_us = target_wakeup_us > after_sleep_us ? (target_wakeup_us - after_sleep_us) : 0;
-    }
-    if (ui_priority_update_pending.fetchAndStoreRelaxed(0) != 0 ||
+    const auto deadline = wait_start + std::chrono::microseconds(target_wakeup_us - now_us);
+    if (presentation_wait.waitUntil(deadline) ||
         present_pacing_reset_pending.fetchAndStoreRelaxed(0) != 0) {
         reset_present_pacing();
     } else {
@@ -6632,7 +6624,6 @@ void QmlMainWindow::render()
                     scheduleUpdate(false, UpdateRequestReason::FinalizePending);
             }, Qt::QueuedConnection);
         } else {
-            ui_priority_update_pending.storeRelease(0);
             scheduleRenderIfBacklog(UpdateRequestReason::PendingFrame);
         }
         return pending;

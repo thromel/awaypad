@@ -178,9 +178,9 @@ public:
 
     void goToSleep();
 
-    bool zeroCopy()        { return !disable_zero_copy; };
-    void disableZeroCopy() { disable_zero_copy = true; };
-    void enableZeroCopy()  { disable_zero_copy = false; };
+    bool zeroCopy() const  { return !disable_zero_copy.loadRelaxed(); };
+    void disableZeroCopy() { disable_zero_copy.storeRelaxed(1); };
+    void enableZeroCopy()  { disable_zero_copy.storeRelaxed(0); };
 
     Q_INVOKABLE void deleteHost(int index);
     Q_INVOKABLE void wakeUpHost(int index, QString nickname = QString());
@@ -320,7 +320,7 @@ private:
     bool controller_mapping_default_mapping = false;
     bool controller_mapping_altered = false;
     QFutureWatcher<PsnDiscovery> *psn_hosts_watcher = nullptr;
-    bool disable_zero_copy = false;
+    QAtomicInteger<int> disable_zero_copy = 0;
     QMutex hw_transfer_state_mutex;
     QSet<int> logged_hw_transfer_formats;
     QSet<int> logged_hw_transfer_failures;

@@ -6,11 +6,12 @@
 #include "psnaccountid.h"
 #include "psntoken.h"
 #include "psnhostmatch.h"
-#include "periodicgap.h"
+#include "presentationqueue.h"
 #include "systemdinhibit.h"
 #include "chiaki/remote/holepunch.h"
 #ifdef Q_OS_MACOS
 #include "macWakeSleep.h"
+#include "videotoolboxframe.h"
 #elif defined(Q_OS_WINDOWS)
 #include "windowsWakeSleep.h"
 #endif
@@ -34,7 +35,6 @@
 #include <QDesktopServices>
 #include <QtConcurrent>
 #include <QTimer>
-#include <deque>
 #include <memory>
 
 extern "C" {
@@ -51,9 +51,8 @@ static bool detailedVerboseTelemetryEnabled()
 
 #define CHIAKI_NOISY_DEBUG() if (!detailedVerboseTelemetryEnabled()) {} else qCDebug(chiakiGui)
 
-// A per-session GUI context owns both queued callbacks and the timer. The
-// decoder thread only posts frames, so it can keep draining the codec during
-// a burst. Releasing the context also frees frames never handed to the window.
+// The GUI event carries no frames. Destruction cancels the per-session
+// timer and its posted wake, then releases all queued frames together.
 class PsnFrameDelivery final : public QObject
 {
 public:
@@ -61,78 +60,42 @@ public:
     {
         timer.setSingleShot(true);
         timer.setTimerType(Qt::PreciseTimer);
-        connect(&timer, &QTimer::timeout, this, &PsnFrameDelivery::release);
+        connect(&timer, &QTimer::timeout, this, [this] { release(PresentationQueue::Wake::Timer); });
     }
 
     void post(ChiakiFfmpegFrame frame, int32_t lost, qint64 arrival)
     {
-        auto item = std::make_shared<Item>(frame, lost, arrival);
-        QMetaObject::invokeMethod(this, [this, item]() {
-            const AVFrame *f = item->frame.frame;
-            if (!window->isExposed() || f->width != width || f->height != height || f->format != format) {
-                timer.stop();
-                pending.clear();
-                timing = {};
-                width = f->width;
-                height = f->height;
-                format = f->format;
-            }
-            item->due = timing.deadline(item->arrival);
-            pending.push_back(item);
-            release();
-        }, Qt::QueuedConnection);
+        if (queue.push(frame, lost, arrival))
+            QMetaObject::invokeMethod(this, [this] { release(PresentationQueue::Wake::Posted); }, Qt::QueuedConnection);
     }
 
 private:
-    struct Item
-    {
-        Item(ChiakiFfmpegFrame frame, int32_t lost, qint64 arrival)
-            : frame(frame), lost(lost), arrival(arrival) {}
-        ~Item() { av_frame_free(&frame.frame); }
-
-        ChiakiFfmpegFrame frame;
-        int32_t lost;
-        qint64 arrival;
-        qint64 due = 0;
-    };
-
-    void release()
+    void release(PresentationQueue::Wake wake)
     {
         const qint64 now = chiaki_time_now_monotonic_us();
-        // Direct mapping has a single pending slot. After a late GUI wakeup
-        // present the newest due frame instead of overwriting that slot.
-        while (pending.size() > 1 && (pending[1]->due <= now || pending.size() > 5)) {
-            pending[1]->lost += pending.front()->lost + 1;
-            pending[1]->frame.recovered |= pending.front()->frame.recovered;
-            pending.pop_front();
-        }
-
-        if (!pending.empty() && pending.front()->due <= now) {
-            auto item = pending.front();
-            pending.pop_front();
-            if (verify) {
-                qCInfo(chiakiGui).nospace() << "[pacer] frame " << item->arrival << " " << item->due
-                    << " " << now << " " << pending.size() << " " << window->isExposed();
-            }
-            ChiakiFfmpegFrame frame = item->frame;
-            item->frame.frame = nullptr;
-            window->presentFrame(frame, item->lost, item->due);
-        }
-
-        if (pending.empty()) {
-            timer.stop();
-        } else {
-            const qint64 remaining = pending.front()->due - static_cast<qint64>(chiaki_time_now_monotonic_us());
+        const bool exposed = window->isExposed();
+        auto result = queue.takeDue(now, exposed, wake);
+        if (result.nextDeadline) {
+            const qint64 remaining = result.nextDeadline - now;
             timer.start(static_cast<int>(std::max<qint64>(1, (remaining + 999) / 1000)));
+        } else {
+            timer.stop();
         }
+
+        auto &item = result.item;
+        if (!item.frame)
+            return;
+        if (verify) {
+            qCInfo(chiakiGui).nospace() << "[pacer] frame " << item.arrival << " " << item.due
+                << " " << now << " " << result.queued << " " << exposed;
+        }
+        window->presentFrame(item.release(), item.lost, item.due);
     }
 
     QmlMainWindow *window;
     const bool verify = qEnvironmentVariableIntValue("CHIAKI_VERIFY_PACING") == 1;
-    int width = 0, height = 0, format = -1;
-    PeriodicGap timing;
+    PresentationQueue queue;
     QTimer timer;
-    std::deque<std::shared_ptr<Item>> pending;
 };
 
 static void logDecoderDeliveryStats(qint64 now_us, int32_t frames_lost, bool recovered)
@@ -533,9 +496,20 @@ bool QmlBackend::prepareFrameForPresentation(ChiakiFfmpegFrame &frame, bool use_
     if (!frame.frame->hw_frames_ctx)
         return frame_has_planes(frame.frame);
 
-    const bool direct_render = !disable_zero_copy && frame_can_use_direct_render(frame.frame, use_opengl_renderer);
-    if (direct_render)
-        return frame_has_planes(frame.frame);
+    if (zeroCopy()) {
+        if (frame_can_use_direct_render(frame.frame, use_opengl_renderer))
+            return frame_has_planes(frame.frame);
+#ifdef Q_OS_MACOS
+        // Only pin decoder surfaces on a path with bounded GUI ownership.
+        if (frame_delivery) {
+            if (AVFrame *mapped = mapVideoToolboxFrame(frame.frame)) {
+                av_frame_free(&frame.frame);
+                frame.frame = mapped;
+                return true;
+            }
+        }
+#endif
+    }
 
     const int format = frame.frame->format;
     {
@@ -570,7 +544,10 @@ bool QmlBackend::prepareFrameForPresentation(ChiakiFfmpegFrame &frame, bool use_
         return false;
     }
 
-    av_frame_copy_props(sw_frame, frame.frame);
+    if (av_frame_copy_props(sw_frame, frame.frame) < 0) {
+        av_frame_free(&sw_frame);
+        return false;
+    }
     av_frame_free(&frame.frame);
     frame.frame = sw_frame;
     return frame_has_planes(frame.frame);
@@ -1037,7 +1014,7 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
 
     session_info = connect_info;
     window->setStreamMaxFPS(connect_info.video_profile.max_fps);
-    disable_zero_copy = !settings->GetUseZeroCopy();
+    disable_zero_copy.storeRelaxed(!settings->GetUseZeroCopy());
     {
         QMutexLocker locker(&hw_transfer_state_mutex);
         logged_hw_transfer_formats.clear();

@@ -44,6 +44,10 @@ set(SOURCE_FILES
 	src/qml/qml.qrc
 	include/qmlmainwindow.h
 	src/qmlmainwindow.cpp
+	include/audiooutputring.h
+	include/presentationqueue.h
+	include/presentationwait.h
+	include/videotoolboxframe.h
 	include/periodicgap.h
 	include/qmlbackend.h
 	src/qmlbackend.cpp

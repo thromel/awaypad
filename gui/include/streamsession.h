@@ -27,6 +27,7 @@
 #include <macMicPermission.h>
 #endif
 
+#include "audiooutputring.h"
 #include "exception.h"
 #include "sessionlog.h"
 #include "controllermanager.h"
@@ -178,7 +179,7 @@ class StreamSession : public QObject
 		bool allow_unmute;
 		int input_block;
 		QString host;
-		int audio_volume;
+		QAtomicInteger<int> audio_volume{0};
 		double measured_bitrate = 0;
 		double average_packet_loss = 0;
 		int32_t frames_lost = 0;
@@ -256,10 +257,7 @@ class StreamSession : public QObject
 		SDL_AudioDeviceID audio_in;
 		size_t audio_out_sample_size;
 		QMutex audio_out_ring_mutex;
-		QByteArray audio_out_ring_buf;
-		size_t audio_out_ring_read_pos = 0;
-		size_t audio_out_ring_write_pos = 0;
-		size_t audio_out_ring_fill = 0;
+		AudioOutputRing audio_out_ring;
 		bool audio_out_overflow_logged = false;
 		QMutex audio_out_drain_mutex;
 		QWaitCondition audio_out_drain_wait;
@@ -301,7 +299,7 @@ class StreamSession : public QObject
 		void StopAudioOutDrainThread();
 		void AudioOutDrainThreadMain();
 		void QueueAudioOutData(const QByteArray &audio_data);
-		void DrainAudioOutRingBuffer();
+		void DrainAudioOutRingBuffer(QByteArray &audio_chunk);
 		void PushAudioFrame(int16_t *buf, size_t samples_count);
 		void PushHapticsFrame(uint8_t *buf, size_t buf_size);
 		void CantDisplayMessage(bool cant_display);
@@ -355,7 +353,7 @@ class StreamSession : public QObject
 		int GetFramesLost()		{ return frames_lost; }
 		bool GetMuted()	{ return muted; }
 		void SetMuted(bool enable)	{ if (enable != muted) ToggleMute(); }
-		void SetAudioVolume(int volume) { audio_volume = volume; }
+		void SetAudioVolume(int volume) { audio_volume.storeRelaxed(volume); }
 		bool GetCantDisplay()	{ return cant_display; }
 		ChiakiErrorCode ConnectPsnConnection(QString duid, bool ps5);
 		void CancelPsnConnection(bool stop_thread);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "presentationwait.h"
 #include "streamsession.h"
 #include "settings.h"
 
@@ -309,7 +310,7 @@ private:
     QAtomicInteger<int> present_backpressure_active = 0;
     QAtomicInteger<int> present_pace_timer_rearm = 0;
     QAtomicInteger<int> present_pacing_reset_pending = 0;
-    QAtomicInteger<int> ui_priority_update_pending = 0;
+    PresentationWait presentation_wait;
     QAtomicInteger<int> overlay_interaction_active = 0;
     bool keep_video = false;
     RenderBackend render_backend = RenderBackend::Vulkan;
