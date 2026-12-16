@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="280" height="48" viewBox="0 0 280 48">
+  <title>Download AwayPad for Mac</title>
+  <rect width="280" height="48" rx="10" fill="#007969"/>
+  <path d="M28 14v13m-5-5 5 5 5-5m-13 7v3h16v-3"
+        fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="154" y="30" text-anchor="middle" fill="white" font-family="system-ui, sans-serif"
+        font-size="16" font-weight="650">Download AwayPad for Mac</text>
+</svg>

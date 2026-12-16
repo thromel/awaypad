@@ -4,9 +4,18 @@
 
 Play your PS5 on an Apple Silicon Mac over PlayStation Network (PSN). AwayPad sends compatible video frames straight from VideoToolbox to Metal. If the picture stutters, frame diagnostics can show where the delay first appeared.
 
+<div class="awaypad-download">
+  <a href="https://github.com/thromel/awaypad/releases/download/awaypad-1.10.1-preview.1/AwayPad-1.10.1-preview.1-macOS-arm64.dmg">Download AwayPad for Mac</a>
+  <span>1.10.1 Preview 1 · Apple Silicon · macOS 27.2+ · 218 MB</span>
+</div>
+
+This preview is signed ad hoc and hasn’t been notarized by Apple. macOS may block it. [Read the release notes](https://github.com/thromel/awaypad/releases/tag/awaypad-1.10.1-preview.1).
+
 [Build the app](#build-the-app) · [Configure Metal](#configure-metal) · [Playback results](#metal-vs-vulkan)
 
 **Already using chiaki-ng?** AwayPad shares your saved profile, settings and console registrations. Keep your original installation and quit it before opening AwayPad. Auto-connect can wake your PS5.
+
+To install the preview, open the disk image, drag **AwayPad** to **Applications** and eject the disk. Then [configure Metal](#configure-metal).
 
 ## Build the app
 
@@ -44,7 +53,7 @@ Run the graphics tests from a logged-in Mac desktop. They exercise the Metal ren
 
 ## Configure Metal
 
-Quit any running copy of AwayPad or chiaki-ng. Open the app you just built.
+Quit any running copy of AwayPad or chiaki-ng. Open **AwayPad** from **Applications**. If you built it from source, launch the packaged app from your checkout with this command.
 
 ```sh
 open "$(cat build/packaged-path)"
