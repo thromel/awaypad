@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+
+#include "framediagnostics.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <thread>
+
+#define CHECK(condition) do { if (!(condition)) { \
+    std::fprintf(stderr, "line %d: %s\n", __LINE__, #condition); std::exit(1); \
+} } while (0)
+
+namespace {
+constexpr uint64_t start = 857137482031;
+
+// A known-good frame with a configurable delay appearing first at one stage.
+struct Sample
+{
+    FrameDiagnostics::Timing timing;
+    uint64_t arrival, release, submit, gpu, display;
+
+    Sample(uint64_t t, uint16_t index, int slowStage = 11, uint64_t delay = 60000)
+    {
+        auto stamp = [&](int stage, uint64_t offset) {
+            return t + offset + (stage >= slowStage ? delay : 0);
+        };
+        timing = {stamp(0, 0), stamp(1, 500), stamp(2, 1000), stamp(3, 1200),
+                  stamp(4, 1600), stamp(5, 2200), true, index, true};
+        arrival = stamp(6, 2300);
+        release = stamp(7, 3000);
+        submit = stamp(8, 3500);
+        gpu = stamp(9, 4300);
+        display = stamp(10, 10000);
+    }
+
+    FrameDiagnostics::Ticket issue(FrameDiagnostics &collector) const
+    {
+        auto ticket = collector.begin(timing, arrival, release, arrival + 200);
+        CHECK(ticket);
+        ticket.submitted(submit);
+        return ticket;
+    }
+
+    void show(FrameDiagnostics &collector) const
+    {
+        auto ticket = issue(collector);
+        ticket.presented(display);
+        ticket.completed(gpu); // Completion callbacks can run in either order.
+        ticket.presented(0);
+        ticket.completed(gpu + 50000);
+    }
+};
+
+void coverageAndExport()
+{
+    FrameDiagnostics collector;
+    CHECK(!collector.begin({}, 0, 0));
+    CHECK(!collector.begin({}, 2, 1));
+    Sample a(start, 61949), b(start + 16667, 61950), c(start + 33334, 61951);
+    a.show(collector);
+    auto second = b.issue(collector);
+    second.completed(b.gpu);
+    second.presented(b.display);
+    c.issue(collector).presented(0);
+    collector.discarded({}, c.arrival + 5000, c.arrival + 6000);
+    collector.begin({}, c.arrival, c.release).dropped();
+    collector.begin({}, c.arrival, c.release).fallback();
+    auto failed = c.issue(collector);
+    failed.presented(0);
+    failed.failed();
+    auto snap = collector.snapshot();
+    const auto &s = snap.summary;
+    CHECK(s.frames == 7 && s.submitted == 4 && s.presented == 2 && s.skipped == 1);
+    CHECK(s.discarded == 1 && s.dropped == 1 && s.fallback == 1 && s.failed == 1);
+    CHECK(s.packetSamples == 2 && s.localSamples == 2 && s.gpuSamples == 2);
+    CHECK(s.localP95Ms == 7.7 && s.packetP95Ms == 10 && s.gpuP95Ms == 0.8);
+    CHECK(s.intervalSamples == 1 && s.intervalP95Ms == 16.667 && !s.gaps);
+    CHECK(std::abs(s.presentedFps - 60.0) < 0.01);
+    CHECK(std::abs(s.skipPercent - 100.0 / 3.0) < 0.01);
+    collector.reset();
+    CHECK(!collector.snapshot().summary.frames);
+    collector.preparationFailed(a.timing);
+    const auto failedSnapshot = collector.snapshot();
+    CHECK(failedSnapshot.summary.failed == 1);
+    CHECK(failedSnapshot.csv().find("1,1,0,500,1000,1200,1600,2200,,,,,,,1,failed,,") != std::string::npos);
+    const auto csv = snap.csv();
+    CHECK(csv.find("\n1,1,0,500,1000,1200,1600,2200,2300,2500,3000,3500,4300,10000,1,presented,,\n") != std::string::npos);
+    CHECK(csv.find("61949") == std::string::npos && csv.find("857137") == std::string::npos);
+    CHECK(csv.find(",discarded,") != std::string::npos && csv.find(",skipped,") != std::string::npos);
+    CHECK(csv.find(",presented,16667,") != std::string::npos);
+}
+
+void gapAttribution()
+{
+    const char *labels[] = {"packet arrival", "packet collection", "assembly", "decoder input",
+                            "decoder submission", "decode", "handoff", "pacer", "submission",
+                            "GPU", "presentation"};
+    for (int i = 0; i < 11; ++i) {
+        FrameDiagnostics collector;
+        Sample(start, 65535).show(collector);
+        Sample(start + 16667, 0, i).show(collector);
+        auto s = collector.snapshot().summary;
+        CHECK(s.gaps == 1 && s.lastGap == labels[i]);
+    }
+
+    FrameDiagnostics collector;
+    Sample(start, 1).show(collector);
+    Sample(start + 50000, 2).show(collector);
+    CHECK(collector.snapshot().summary.gaps == 0);
+    Sample(start + 110000, 4).show(collector); // Missing source frame.
+    CHECK(collector.snapshot().summary.lastGap == "unknown");
+    Sample missing(start + 170000, 5);
+    missing.timing.decoded = 0;
+    missing.show(collector);
+    CHECK(collector.snapshot().summary.lastGap == "unknown");
+    Sample(start + 190000, 6).show(collector);
+    Sample(start + 210000, 7).issue(collector).presented(0);
+    Sample(start + 260000, 8).show(collector);
+    CHECK(collector.snapshot().summary.lastGap == "unknown");
+    Sample(start + 290000, 9, 5).show(collector); // Multiple substantial delays.
+    CHECK(collector.snapshot().summary.lastGap == "unknown");
+    CHECK(collector.snapshot().summary.gaps == 4);
+}
+
+void percentilesAndClockValidation()
+{
+    FrameDiagnostics collector;
+    for (int n = 1; n <= 20; ++n) {
+        const uint64_t t = start + 17000 * n;
+        auto ticket = collector.begin({}, t, t + 100);
+        ticket.submitted(t - 1);
+        ticket.presented(t + 10);
+        ticket.submitted(t + 200);
+        ticket.completed(t - 1);
+        ticket.presented(t + 100);
+        ticket.presented(t + n * 1000);
+    }
+    const auto s = collector.snapshot().summary;
+    CHECK(s.localSamples == 20 && s.localP95Ms == 19);
+    CHECK(!s.gpuSamples && !s.packetSamples && !s.skipped);
+    CHECK(s.intervalSamples == 19 && s.intervalP95Ms == 18);
+}
+
+void lifetimeAndCapacity()
+{
+    FrameDiagnostics::Ticket late;
+    late.presented(0);
+    {
+        FrameDiagnostics collector;
+        Sample(start, 0).show(collector);
+        late = Sample(start + 20000, 1).issue(collector);
+        collector.segment();
+        late.presented(0);
+        Sample(start + 120000, 2).show(collector);
+        collector.segment();
+        Sample(start + 240000, 3).show(collector);
+        auto s = collector.snapshot().summary;
+        CHECK(s.presented == 3 && s.interrupted == 1 && !s.skipped && !s.gaps && !s.intervalSamples);
+        CHECK(collector.snapshot().csv().find("\n4,3,240000,") != std::string::npos);
+        late = Sample(start + 250000, 4).issue(collector);
+        collector.reset();
+        late.presented(0);
+        CHECK(!collector.snapshot().summary.frames);
+        late = Sample(start, 0).issue(collector);
+        for (size_t i = 1; i < FrameDiagnostics::capacity; ++i)
+            Sample(start + i * 16667, uint16_t(i)).show(collector);
+        Sample newest(start + FrameDiagnostics::capacity * 16667, 4096);
+        auto current = newest.issue(collector);
+        late.presented(0);
+        current.presented(newest.display);
+        s = collector.snapshot().summary;
+        CHECK(s.frames == FrameDiagnostics::capacity && s.frames == s.presented && !s.skipped);
+        late = Sample(start + 90000000, 0).issue(collector);
+    }
+    late.completed(start + 91000000);
+    late.presented(0);
+}
+
+void concurrentCallbacks()
+{
+    FrameDiagnostics collector;
+    std::vector<FrameDiagnostics::Ticket> tickets;
+    for (int i = 0; i < 256; ++i)
+        tickets.push_back(Sample(start + i * 16667, i).issue(collector));
+    std::thread gpu([&] {
+        for (size_t i = 0; i < tickets.size(); ++i)
+            tickets[i].completed(start + i * 16667 + 4300);
+    });
+    std::thread display([&] {
+        for (size_t i = tickets.size(); i-- > 0;)
+            tickets[i].presented(start + i * 16667 + 10000);
+    });
+    auto snap = collector.snapshot();
+    CHECK(snap.summary.frames == tickets.size());
+    gpu.join();
+    display.join();
+    const auto s = collector.snapshot().summary;
+    CHECK(s.presented == tickets.size() && s.gpuSamples == tickets.size());
+    CHECK(s.intervalSamples == tickets.size() - 1 && !s.gaps);
+}
+}
+
+int main()
+{
+    coverageAndExport();
+    gapAttribution();
+    percentilesAndClockValidation();
+    lifetimeAndCapacity();
+    concurrentCallbacks();
+    std::puts("Frame diagnostics passed.");
+}

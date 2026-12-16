@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "framediagnostics.h"
+
 #include <functional>
 #include <memory>
 
@@ -19,7 +21,8 @@ public:
     static bool supports(const AVFrame *frame);
     bool valid() const;
     bool visible() const;
-    bool submit(const AVFrame *frame, int mode, float zoom, bool highQuality, bool vsync, bool *dropped = nullptr);
+    bool submit(const AVFrame *frame, int mode, float zoom, bool highQuality, bool vsync,
+                bool *dropped = nullptr, FrameDiagnostics::Ticket ticket = {});
     void hide();
 
 private:

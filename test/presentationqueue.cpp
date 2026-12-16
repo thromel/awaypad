@@ -99,6 +99,64 @@ static void timerDelivery()
     CHECK(false);
 }
 
+// Feed both policies identical VideoToolbox frames. Three recurring
+// interruptions train prediction. A missed prediction and a real burst
+// exercise recovery without ever falling back to a different surface.
+static void replay(bool predict)
+{
+    auto trace = std::make_shared<FrameDiagnostics>();
+    PresentationQueue queue(predict, trace);
+    int held = 0, delivered = 0, pushed = 0;
+    int64_t maxHold = 0, next = 0;
+    auto wake = [&](int64_t now, Wake reason) {
+        auto result = queue.takeDue(now, true, reason);
+        next = result.nextDeadline;
+        if (!result.item.frame)
+            return;
+        ++delivered;
+        const auto &item = result.item;
+        CHECK(item.frame->format == AV_PIX_FMT_VIDEOTOOLBOX);
+        CHECK(item.stages.packet == uint64_t(item.arrival - 100));
+        CHECK(item.due == now && !item.lost && result.ticket);
+        if (item.due > item.arrival) {
+            CHECK(predict && item.frame->pts < 2200);
+            ++held;
+            maxHold = std::max(maxHold, item.due - item.arrival);
+            CHECK(maxHold <= PeriodicGap::maxHold);
+        }
+        result.ticket.submitted(now + 10);
+        result.ticket.completed(now + 20);
+        result.ticket.presented(now + 30);
+    };
+    for (int i = 0; i <= 3000; ++i) {
+        if (i < 1800 && i % 600 > 0 && i % 600 < 6)
+            continue;
+        const int jitter = (i % 3 - 1) * 200;
+        const int64_t now = 1000000 + i * 16667 + jitter;
+        while (next && next <= now)
+            wake(next, Wake::Timer);
+        auto surface = makeFrame(i);
+        surface.frame->format = AV_PIX_FMT_VIDEOTOOLBOX;
+        CHECK(queue.push(surface, 0, now, FrameDiagnostics::Timing{uint64_t(now - 100)}));
+        ++pushed;
+        wake(now, Wake::Posted);
+        CHECK(predict || !next);
+    }
+    CHECK(!next && delivered == pushed);
+    CHECK(trace->snapshot().summary.presented == size_t(pushed));
+    CHECK(predict ? held > 0 : held == 0);
+
+    // A stalled GUI receives a close pair and a burst. Only the newest
+    // survives, with the other records accounted for even past capacity.
+    for (int i = 0; i < 8; ++i)
+        CHECK(queue.push(makeFrame(i), 0, 53000000 + i * 250) == (i == 0));
+    auto burst = queue.takeDue(53002000, true, Wake::Posted);
+    CHECK(burst.item.frame && burst.item.frame->pts == 7 && burst.item.lost == 7);
+    CHECK(trace->snapshot().summary.discarded == 7);
+    std::printf("predict=%d held=%d max_planned_hold_us=%lld discarded=7\n",
+                int(predict), held, static_cast<long long>(maxHold));
+}
+
 static void concurrentDelivery()
 {
     PresentationQueue queue;
@@ -135,6 +193,9 @@ int main()
     overlayHandoff();
     CHECK(alive == 0);
     timerDelivery();
+    CHECK(alive == 0);
+    replay(false);
+    replay(true);
     CHECK(alive == 0);
     concurrentDelivery();
     CHECK(alive == 0);

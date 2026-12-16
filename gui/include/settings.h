@@ -440,6 +440,14 @@ class Settings : public QObject
 		QString GetCurrentProfile() const;
 		void SetCurrentProfile(QString profile);
 
+		int GetLaptopProfile() const;
+		void SetLaptopProfile(int profile);
+		int GetLaptopSensitivity() const;
+		void SetLaptopSensitivity(int sensitivity);
+		bool GetFrameDiagnosticsEnabled() const;
+		void SetFrameDiagnosticsEnabled(bool enabled);
+		bool GetGapPredictionEnabled() const;
+		void SetGapPredictionEnabled(bool enabled);
 		bool GetKeyboardEnabled() const;
 		void SetKeyboardEnabled(bool enabled);
 
@@ -736,6 +744,7 @@ class Settings : public QObject
 
 		static QString GetChiakiControllerButtonName(int);
 		void SetControllerButtonMapping(int, Qt::Key);
+		static QMap<int, Qt::Key> DefaultControllerMapping();
 		QMap<int, Qt::Key> GetControllerMapping();
 		QMap<Qt::Key, int> GetControllerMappingForDecoding();
 

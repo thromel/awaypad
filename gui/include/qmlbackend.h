@@ -118,6 +118,8 @@ public:
     QmlMainWindow *qmlWindow() const;
     QmlSettings *qmlSettings() const;
     StreamSession *qmlSession() const;
+    FrameDiagnostics *frameDiagnostics() const { return frame_diagnostics.get(); }
+    Q_INVOKABLE void openLaptopSettings(bool diagnosticsTab);
     QList<QmlController*> qmlControllers() const;
 
     bool discoveryEnabled() const;
@@ -303,6 +305,7 @@ private:
     StreamSession *session = {};
     QThread *frame_thread = {};
     PsnFrameDelivery *frame_delivery = {};
+    std::shared_ptr<FrameDiagnostics> frame_diagnostics;
     QTimer *psn_reconnect_timer = {};
     QTimer *psn_auto_connect_timer = {};
     QTimer *wakeup_start_timer = {};

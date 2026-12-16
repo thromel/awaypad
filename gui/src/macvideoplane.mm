@@ -7,6 +7,8 @@
 #import <QuartzCore/QuartzCore.h>
 
 #include <atomic>
+#include <cmath>
+#include <ctime>
 #include <utility>
 #include <cstdio>
 #include <cstdlib>
@@ -17,6 +19,33 @@ bool verifyMetal()
     static const bool enabled = std::getenv("CHIAKI_VERIFY_METAL") != nullptr;
     return enabled;
 }
+
+// GPUEndTime and presentedTime use Core Animation's uptime clock. Anchor
+// each measured submission to Chiaki's CLOCK_MONOTONIC (different across
+// sleep/wake), without adding callback scheduling delays to the timings.
+struct MetalClock
+{
+    uint64_t submitUs = 0;
+    double mediaTime = 0;
+
+    static MetalClock sample()
+    {
+        timespec now{};
+        const auto before = CACurrentMediaTime();
+        if (clock_gettime(CLOCK_MONOTONIC, &now))
+            return {};
+        const auto after = CACurrentMediaTime();
+        return {uint64_t(now.tv_sec) * 1000000 + now.tv_nsec / 1000, (before + after) * 0.5};
+    }
+
+    uint64_t convert(double time) const
+    {
+        const double delta = time - mediaTime;
+        if (!submitUs || !(delta >= 0 && delta < 30))
+            return 0;
+        return submitUs + uint64_t(std::llround(delta * 1e6));
+    }
+};
 
 }
 
@@ -178,7 +207,8 @@ void MacVideoPlane::hide()
     }
 }
 
-bool MacVideoPlane::submit(const AVFrame *frame, int mode, float zoom, bool highQuality, bool vsync, bool *dropped)
+bool MacVideoPlane::submit(const AVFrame *frame, int mode, float zoom, bool highQuality, bool vsync,
+                           bool *dropped, FrameDiagnostics::Ticket ticket)
 {
     if (dropped)
         *dropped = false;
@@ -211,6 +241,7 @@ bool MacVideoPlane::submit(const AVFrame *frame, int mode, float zoom, bool high
             return false;
         if (dropped)
             *dropped = true;
+        ticket.dropped();
         return true;
     }
     impl->consecutiveSkips = 0;
@@ -232,18 +263,49 @@ bool MacVideoPlane::submit(const AVFrame *frame, int mode, float zoom, bool high
                     state->renderer.encode(command, drawable.texture, source, mode, zoom, highQuality);
             av_frame_free(&source);
             if (!encoded) {
+                if (state->generation.load() == generation)
+                    ticket.failed();
+                else
+                    ticket.interrupted();
                 finish(state, generation, false);
                 return;
             }
-            if (verifyMetal()) {
+            const auto clock = ticket ? MetalClock::sample() : MetalClock{};
+            if (ticket) {
+                if (clock.submitUs)
+                    ticket.submitted(clock.submitUs);
+                else
+                    ticket.interrupted();
+            }
+            if (verifyMetal() || ticket) {
+                std::weak_ptr<PlaneState> weakState = state;
                 [drawable addPresentedHandler:^(id<MTLDrawable> presented) {
-                    std::fprintf(stderr, "[metal] presented %.6f\n[metal] latency %.6f %.6f\n",
-                            presented.presentedTime, submitted, presented.presentedTime);
+                    const auto time = presented.presentedTime;
+                    if (verifyMetal())
+                        std::fprintf(stderr, "[metal] presented %.6f\n[metal] latency %.6f %.6f\n",
+                                time, submitted, time);
+                    if (ticket) {
+                        auto plane = weakState.lock();
+                        const auto stamp = clock.convert(time);
+                        if (!plane || plane->generation.load() != generation || (!stamp && time != 0))
+                            ticket.interrupted();
+                        else
+                            ticket.presented(stamp); // Only an exact zero from Metal counts as skipped.
+                    }
                 }];
             }
             [command presentDrawable:drawable];
             [command addCompletedHandler:^(id<MTLCommandBuffer> completed) {
-                finish(state, generation, completed.status == MTLCommandBufferStatusCompleted);
+                const bool success = completed.status == MTLCommandBufferStatusCompleted;
+                if (ticket) {
+                    if (state->generation.load() != generation)
+                        ticket.interrupted();
+                    else if (success)
+                        ticket.completed(clock.convert(completed.GPUEndTime));
+                    else
+                        ticket.failed();
+                }
+                finish(state, generation, success);
             }];
             [command commit];
         }

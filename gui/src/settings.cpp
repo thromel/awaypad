@@ -978,6 +978,47 @@ void Settings::SetCurrentProfile(QString profile)
 	emit CurrentProfileChanged();
 }
 
+int Settings::GetLaptopProfile() const
+{
+	const int profile = settings.value("settings/laptop_profile", 0).toInt();
+	return profile == 1 || profile == 2 ? profile : 0;
+}
+
+void Settings::SetLaptopProfile(int profile)
+{
+	settings.setValue("settings/laptop_profile", profile == 1 || profile == 2 ? profile : 0);
+}
+
+int Settings::GetLaptopSensitivity() const
+{
+	return qBound(25, settings.value("settings/laptop_sensitivity", 100).toInt(), 200);
+}
+
+void Settings::SetLaptopSensitivity(int sensitivity)
+{
+	settings.setValue("settings/laptop_sensitivity", qBound(25, sensitivity, 200));
+}
+
+bool Settings::GetFrameDiagnosticsEnabled() const
+{
+	return settings.value("settings/frame_diagnostics", false).toBool();
+}
+
+void Settings::SetFrameDiagnosticsEnabled(bool enabled)
+{
+	settings.setValue("settings/frame_diagnostics", enabled);
+}
+
+bool Settings::GetGapPredictionEnabled() const
+{
+	return settings.value("settings/gap_prediction", true).toBool();
+}
+
+void Settings::SetGapPredictionEnabled(bool enabled)
+{
+	settings.setValue("settings/gap_prediction", enabled);
+}
+
 bool Settings::GetKeyboardEnabled() const
 {
 	return settings.value("settings/keyboard_enabled", true).toBool();
@@ -2403,10 +2444,9 @@ void Settings::SetControllerButtonMapping(int chiaki_button, Qt::Key key)
 	settings.setValue("keymap/" + button_name, QKeySequence(key).toString());
 }
 
-QMap<int, Qt::Key> Settings::GetControllerMapping()
+QMap<int, Qt::Key> Settings::DefaultControllerMapping()
 {
-	// Initialize with default values
-	QMap<int, Qt::Key> result =
+	return
 	{
 		{CHIAKI_CONTROLLER_BUTTON_CROSS     , Qt::Key::Key_Return},
 		{CHIAKI_CONTROLLER_BUTTON_MOON      , Qt::Key::Key_Backspace},
@@ -2435,7 +2475,11 @@ QMap<int, Qt::Key> Settings::GetControllerMapping()
 		{static_cast<int>(ControllerButtonExt::ANALOG_STICK_RIGHT_Y_UP)  , Qt::Key::Key_PageUp},
 		{static_cast<int>(ControllerButtonExt::ANALOG_STICK_RIGHT_Y_DOWN), Qt::Key::Key_PageDown}
 	};
+}
 
+QMap<int, Qt::Key> Settings::GetControllerMapping()
+{
+	auto result = DefaultControllerMapping();
 	// Then fill in from settings
 	auto chiaki_buttons = result.keys();
 	for(auto chiaki_button : chiaki_buttons)
@@ -2450,38 +2494,8 @@ QMap<int, Qt::Key> Settings::GetControllerMapping()
 
 void Settings::ClearKeyMapping()
 {
-	// Initialize with default values
-	QMap<int, Qt::Key> result =
-	{
-		{CHIAKI_CONTROLLER_BUTTON_CROSS     , Qt::Key::Key_Return},
-		{CHIAKI_CONTROLLER_BUTTON_MOON      , Qt::Key::Key_Backspace},
-		{CHIAKI_CONTROLLER_BUTTON_BOX       , Qt::Key::Key_Backslash},
-		{CHIAKI_CONTROLLER_BUTTON_PYRAMID   , Qt::Key::Key_C},
-		{CHIAKI_CONTROLLER_BUTTON_DPAD_LEFT , Qt::Key::Key_Left},
-		{CHIAKI_CONTROLLER_BUTTON_DPAD_RIGHT, Qt::Key::Key_Right},
-		{CHIAKI_CONTROLLER_BUTTON_DPAD_UP   , Qt::Key::Key_Up},
-		{CHIAKI_CONTROLLER_BUTTON_DPAD_DOWN , Qt::Key::Key_Down},
-		{CHIAKI_CONTROLLER_BUTTON_L1        , Qt::Key::Key_2},
-		{CHIAKI_CONTROLLER_BUTTON_R1        , Qt::Key::Key_3},
-		{CHIAKI_CONTROLLER_BUTTON_L3        , Qt::Key::Key_5},
-		{CHIAKI_CONTROLLER_BUTTON_R3        , Qt::Key::Key_6},
-		{CHIAKI_CONTROLLER_BUTTON_OPTIONS   , Qt::Key::Key_O},
-		{CHIAKI_CONTROLLER_BUTTON_SHARE     , Qt::Key::Key_F},
-		{CHIAKI_CONTROLLER_BUTTON_TOUCHPAD  , Qt::Key::Key_T},
-		{CHIAKI_CONTROLLER_BUTTON_PS        , Qt::Key::Key_Escape},
-		{CHIAKI_CONTROLLER_ANALOG_BUTTON_L2 , Qt::Key::Key_1},
-		{CHIAKI_CONTROLLER_ANALOG_BUTTON_R2 , Qt::Key::Key_4},
-		{static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_X_UP)   , Qt::Key::Key_BracketRight},
-		{static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_X_DOWN) , Qt::Key::Key_BracketLeft},
-		{static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_Y_UP)   , Qt::Key::Key_Insert},
-		{static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_Y_DOWN) , Qt::Key::Key_Delete},
-		{static_cast<int>(ControllerButtonExt::ANALOG_STICK_RIGHT_X_UP)  , Qt::Key::Key_Equal},
-		{static_cast<int>(ControllerButtonExt::ANALOG_STICK_RIGHT_X_DOWN), Qt::Key::Key_Minus},
-		{static_cast<int>(ControllerButtonExt::ANALOG_STICK_RIGHT_Y_UP)  , Qt::Key::Key_PageUp},
-		{static_cast<int>(ControllerButtonExt::ANALOG_STICK_RIGHT_Y_DOWN), Qt::Key::Key_PageDown}
-	};
+	auto result = DefaultControllerMapping();
 
-	// Then fill in from settings
 	auto chiaki_buttons = result.keys();
 	for(auto chiaki_button : chiaki_buttons)
 	{

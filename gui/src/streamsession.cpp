@@ -259,6 +259,27 @@ static bool isLocalAddress(QString host)
     return false;
 }
 
+void StreamSessionConnectInfo::ReloadInputAndDiagnostics()
+{
+	key_map = settings->GetControllerMappingForDecoding();
+	laptop_profile = settings->GetLaptopProfile();
+	laptop_sensitivity = settings->GetLaptopSensitivity();
+	frame_diagnostics_enabled = settings->GetFrameDiagnosticsEnabled();
+	keyboard_controller_enabled = settings->GetKeyboardEnabled();
+	mouse_touch_enabled = settings->GetMouseTouchEnabled();
+}
+
+bool StreamSessionConnectInfo::UsesPsnFrameDelivery() const
+{
+#ifdef Q_OS_MACOS
+	return settings && !duid.isEmpty() && chiaki_target_is_ps5(target)
+			&& video_profile.max_fps == 60 && settings->GetDirectFrameMapping()
+			&& !qEnvironmentVariableIsSet("CHIAKI_DISABLE_GAP_PACING");
+#else
+	return false;
+#endif
+}
+
 StreamSessionConnectInfo::StreamSessionConnectInfo(
 		Settings *settings,
 		ChiakiTarget target,
@@ -274,7 +295,7 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 		bool stretch)
 	: settings(settings)
 {
-	key_map = settings->GetControllerMappingForDecoding();
+	ReloadInputAndDiagnostics();
 	decoder = settings->GetDecoder();
 	hw_decoder = settings->GetHardwareDecoder();
 	hw_device_ctx = nullptr;
@@ -300,9 +321,6 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	this->fullscreen = fullscreen;
 	this->zoom = zoom;
 	this->stretch = stretch;
-	const bool keyboard_controller_enabled_setting = settings->GetKeyboardEnabled();
-	this->keyboard_controller_enabled = keyboard_controller_enabled_setting;
-	this->mouse_touch_enabled = settings->GetMouseTouchEnabled();
 	this->enable_keyboard = false;
 	this->enable_dualsense = true;
 	this->enable_idr_on_fec_failure = settings->GetIDROnFECFailureEnabled();
@@ -512,7 +530,12 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		PS_TOUCHPAD_MAX_Y = PS4_TOUCHPAD_MAX_Y;
 	}
 
-	chiaki_controller_state_set_idle(&keyboard_state);
+	key_map = connect_info.key_map;
+	laptop_input.configure(key_map, connect_info.laptop_profile, connect_info.laptop_sensitivity);
+	pointer_timer.setSingleShot(true);
+	pointer_timer.setInterval(LaptopInput::PointerTimeoutMs);
+	connect(&pointer_timer, &QTimer::timeout, this, &StreamSession::ResetLaptopPointer);
+	chiaki_controller_state_set_idle(&mouse_state);
 	chiaki_controller_state_set_idle(&touch_state);
 	touch_tracker=QMap<int, uint8_t>();
 	mouse_touch_id=-1;
@@ -583,7 +606,10 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	else
 	{
 #endif
-		chiaki_session_set_video_sample_cb(&session, chiaki_ffmpeg_decoder_video_sample_cb, ffmpeg_decoder);
+		frame_diagnostics_enabled = connect_info.frame_diagnostics_enabled && connect_info.UsesPsnFrameDelivery()
+				&& chiaki_ffmpeg_decoder_attach_timed(ffmpeg_decoder, &session);
+		if(!frame_diagnostics_enabled)
+			chiaki_session_set_video_sample_cb(&session, chiaki_ffmpeg_decoder_video_sample_cb, ffmpeg_decoder);
 #if CHIAKI_LIB_ENABLE_PI_DECODER
 	}
 #endif
@@ -666,7 +692,6 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 		sdeck_timer->start(STEAMDECK_UPDATE_INTERVAL_MS);
 	}
 #endif
-	key_map = connect_info.key_map;
 	if (connect_info.enable_dualsense)
 	{
 		InitHaptics();
@@ -890,111 +915,115 @@ void StreamSession::GoHome()
 	chiaki_session_go_home(&session);
 }
 
+void StreamSession::ConfigureLaptopInput(int profile, int sensitivity)
+{
+	laptop_input.configure(key_map, profile, sensitivity);
+	ResetLaptopInput();
+}
+
+void StreamSession::ResetLaptopPointer()
+{
+	pointer_timer.stop();
+	if(laptop_input.centerPointer())
+		SendFeedbackState();
+}
+
+void StreamSession::ResetLaptopInput()
+{
+	pointer_timer.stop();
+	laptop_input.reset();
+	chiaki_controller_state_set_idle(&mouse_state);
+	mouse_touch_id = -1;
+	chiaki_controller_state_set_idle(&touch_state);
+	touch_tracker.clear();
+	double_tap_timer.invalidate();
+	SendFeedbackState();
+}
+
+void StreamSession::BlockInput(bool block)
+{
+	input_block = block ? 1 : 2;
+	if(block)
+	{
+		dpad_touch_timer->stop();
+		dpad_touch_stop_timer->stop();
+		dpad_touch_id = -1;
+		chiaki_controller_state_set_idle(&dpad_touch_state);
+		ResetLaptopInput();
+	}
+	else
+		SendFeedbackState();
+}
+
 void StreamSession::HandleMousePressEvent(QMouseEvent *event)
 {
-	if(!mouse_touch_enabled)
+	if(input_block)
 		return;
-	// left button for touchpad gestures, others => touchpad click
-	if (event->button() != Qt::MouseButton::LeftButton)
-		keyboard_state.buttons |= CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
-	SendFeedbackState();
+	pointer_timer.stop();
+	bool changed = laptop_input.centerPointer();
+	// Left drag emulates a touch. Other buttons click the touchpad.
+	if(mouse_touch_enabled && event->button() != Qt::LeftButton)
+	{
+		mouse_state.buttons |= CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
+		changed = true;
+	}
+	if(changed)
+		SendFeedbackState();
 }
 
 void StreamSession::HandleMouseReleaseEvent(QMouseEvent *event)
 {
-	if(!mouse_touch_enabled)
+	if(input_block || !mouse_touch_enabled)
 		return;
-	// left button => end of touchpad gesture
-	if (event->button() == Qt::LeftButton)
+	if(event->button() == Qt::LeftButton && mouse_touch_id >= 0)
 	{
-		if(mouse_touch_id >= 0)
-		{
-			chiaki_controller_state_stop_touch(&keyboard_state, (uint8_t)mouse_touch_id);
-			mouse_touch_id = -1;
-		}
+		chiaki_controller_state_stop_touch(&mouse_state, (uint8_t)mouse_touch_id);
+		mouse_touch_id = -1;
 	}
-	keyboard_state.buttons &= ~CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
+	else if(event->button() != Qt::LeftButton && !(event->buttons() & ~Qt::LeftButton))
+		mouse_state.buttons &= ~CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
+	else
+		return;
 	SendFeedbackState();
 }
 
 void StreamSession::HandleMouseMoveEvent(QMouseEvent *event, qreal width, qreal height)
 {
-	if(!mouse_touch_enabled)
+	if(input_block)
 		return;
-	// left button with move => touchpad gesture, otherwise ignore
-	if (event->buttons() == Qt::LeftButton)
+	if(laptop_input.pointerEnabled() && event->buttons() == Qt::NoButton)
 	{
-		float x = std::clamp(0.0, event->scenePosition().x(), width);
-		float y = std::clamp(0.0, event->scenePosition().y(), height);
-		float psx = x * (PS_TOUCHPAD_MAX_X / width);
-		float psy = y * (PS_TOUCHPAD_MAX_Y / height);
-		// if touch id is set, move, otherwise start
-		if(mouse_touch_id >= 0)
-			chiaki_controller_state_set_touch_pos(&keyboard_state, (uint8_t)mouse_touch_id, (uint16_t)psx, (uint16_t)psy);
-		else
-			mouse_touch_id=chiaki_controller_state_start_touch(&keyboard_state, (uint16_t)psx, (uint16_t)psy);	
+		pointer_timer.start();
+		if(laptop_input.pointer(event->position(), event->timestamp()))
+			SendFeedbackState();
+		return;
 	}
+
+	QPointF pos;
+	if(!mouse_touch_enabled || event->buttons() != Qt::LeftButton
+			|| !LaptopInput::touchPosition(event->scenePosition(), width, height, pos))
+		return;
+	const auto x = uint16_t(pos.x() * PS_TOUCHPAD_MAX_X);
+	const auto y = uint16_t(pos.y() * PS_TOUCHPAD_MAX_Y);
+	if(mouse_touch_id >= 0)
+		chiaki_controller_state_set_touch_pos(&mouse_state, (uint8_t)mouse_touch_id, x, y);
+	else
+		mouse_touch_id = chiaki_controller_state_start_touch(&mouse_state, x, y);
 	SendFeedbackState();
 }
 
 void StreamSession::HandleKeyboardEvent(QKeyEvent *event)
 {
-	if(!keyboard_controller_enabled)
+	if(input_block || (!keyboard_controller_enabled && !laptop_input.laptopEnabled()))
 		return;
-	if(key_map.contains(Qt::Key(event->key())) == false)
-		return;
-
-	if(event->isAutoRepeat())
-		return;
-
-	int button = key_map[Qt::Key(event->key())];
-	bool press_event = event->type() == QEvent::Type::KeyPress;
-
-	switch(button)
-	{
-		case CHIAKI_CONTROLLER_ANALOG_BUTTON_L2:
-			keyboard_state.l2_state = press_event ? 0xff : 0;
-			break;
-		case CHIAKI_CONTROLLER_ANALOG_BUTTON_R2:
-			keyboard_state.r2_state = press_event ? 0xff : 0;
-			break;
-		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_RIGHT_Y_UP):
-			keyboard_state.right_y = press_event ? -0x7fff : 0;
-			break;
-		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_RIGHT_Y_DOWN):
-			keyboard_state.right_y = press_event ? 0x7fff : 0;
-			break;
-		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_RIGHT_X_UP):
-			keyboard_state.right_x = press_event ? 0x7fff : 0;
-			break;
-		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_RIGHT_X_DOWN):
-			keyboard_state.right_x = press_event ? -0x7fff : 0;
-			break;
-		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_Y_UP):
-			keyboard_state.left_y = press_event ? -0x7fff : 0;
-			break;
-		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_Y_DOWN):
-			keyboard_state.left_y = press_event ? 0x7fff : 0;
-			break;
-		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_X_UP):
-			keyboard_state.left_x = press_event ? 0x7fff : 0;
-			break;
-		case static_cast<int>(ControllerButtonExt::ANALOG_STICK_LEFT_X_DOWN):
-			keyboard_state.left_x = press_event ? -0x7fff : 0;
-			break;
-		default:
-			if(press_event)
-				keyboard_state.buttons |= button;
-			else
-				keyboard_state.buttons &= ~button;
-			break;
-	}
-
-	SendFeedbackState();
+	if(laptop_input.key(event->key(), event->type() == QEvent::KeyPress, event->isAutoRepeat()))
+		SendFeedbackState();
 }
 
 void StreamSession::HandleTouchEvent(QTouchEvent *event, qreal width, qreal height)
 {
+	if(input_block)
+		return;
 	//unset touchpad (we will set it if user touches edge of screen)
 	touch_state.buttons &= ~CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
 
@@ -1006,13 +1035,17 @@ void StreamSession::HandleTouchEvent(QTouchEvent *event, qreal width, qreal heig
 		switch (touchPoint.state())
 		{
 			//skip unchanged touchpoints
+			case QEventPoint::State::Unknown:
 			case QEventPoint::State::Stationary:
 				continue;
 			case QEventPoint::State::Pressed:
 			case QEventPoint::State::Updated:
 			{
-				float norm_x = std::clamp(0.0, touchPoint.scenePosition().x() / width, 1.0);
-				float norm_y = std::clamp(0.0, touchPoint.scenePosition().y() / height, 1.0);
+				QPointF pos;
+				if(!LaptopInput::touchPosition(touchPoint.scenePosition(), width, height, pos))
+					continue;
+				const auto norm_x = pos.x();
+				const auto norm_y = pos.y();
 
 				// Touching edges of screen is a touchpad click
 				if(norm_x <= 0.05 || norm_x >= 0.95 || norm_y <= 0.05 || norm_y >= 0.95)
@@ -1258,61 +1291,15 @@ void StreamSession::RetryHaptics(quint64 generation)
 
 void StreamSession::DpadSendFeedbackState()
 {
-	ChiakiControllerState state;
-	chiaki_controller_state_set_idle(&state);
-
-#if CHIAKI_GUI_ENABLE_SETSU
-	// setsu is the one that potentially has gyro/accel/orient so copy that directly first
-	state = setsu_state;
-#endif
-
-	for(auto controller : controllers)
-	{
-		auto controller_state = controller->GetState();
-		chiaki_controller_state_or(&state, &state, &controller_state);
-	}
-
-#if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
-	chiaki_controller_state_or(&state, &state, &sdeck_state);
-#endif
-	chiaki_controller_state_or(&state, &state, &keyboard_state);
-	chiaki_controller_state_or(&state, &state, &touch_state);
-
-	if(input_block)
-	{
-		// Only unblock input after all buttons were released
-		if(input_block == 2 && !state.buttons)
-			input_block = 0;
-		else
-		{
-			chiaki_controller_state_set_idle(&state);
-			chiaki_controller_state_set_idle(&keyboard_state);
-		}
-	}
-	if((dpad_touch_shortcut1 || dpad_touch_shortcut2 || dpad_touch_shortcut3 || dpad_touch_shortcut4) && (!dpad_touch_shortcut1 || (state.buttons & dpad_touch_shortcut1)) && (!dpad_touch_shortcut2 || (state.buttons & dpad_touch_shortcut2)) && (!dpad_touch_shortcut3 || (state.buttons & dpad_touch_shortcut3)) && (!dpad_touch_shortcut4 || (state.buttons & dpad_touch_shortcut4)))
-	{
-		if(!dpad_regular_touch_switched)
-		{
-			dpad_regular_touch_switched = true;
-			dpad_regular = !dpad_regular;
-		}
-	}
-	else
-		dpad_regular_touch_switched = false;
-	if(dpad_touch_increment && !dpad_regular && (state.buttons & (CHIAKI_CONTROLLER_BUTTON_DPAD_DOWN | CHIAKI_CONTROLLER_BUTTON_DPAD_LEFT | CHIAKI_CONTROLLER_BUTTON_DPAD_RIGHT | CHIAKI_CONTROLLER_BUTTON_DPAD_UP)))
-	{
-		HandleDpadTouchEvent(&state, true);
-	}
-	else
-	{
-		if(dpad_touch_id >= 0 && !dpad_touch_stop_timer->isActive())
-			dpad_touch_stop_timer->start(NEW_DPAD_TOUCH_INTERVAL_MS);
-	}
-	chiaki_controller_state_or(&state, &state, &dpad_touch_state);
-	chiaki_session_set_controller_state(&session, &state);
+	ComposeFeedbackState(true);
 }
 
 void StreamSession::SendFeedbackState()
+{
+	ComposeFeedbackState(false);
+}
+
+void StreamSession::ComposeFeedbackState(bool placeholder)
 {
 	ChiakiControllerState state;
 	chiaki_controller_state_set_idle(&state);
@@ -1331,7 +1318,9 @@ void StreamSession::SendFeedbackState()
 #if CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
 	chiaki_controller_state_or(&state, &state, &sdeck_state);
 #endif
+	auto keyboard_state = laptop_input.state();
 	chiaki_controller_state_or(&state, &state, &keyboard_state);
+	chiaki_controller_state_or(&state, &state, &mouse_state);
 	chiaki_controller_state_or(&state, &state, &touch_state);
 
 	if(input_block)
@@ -1340,10 +1329,7 @@ void StreamSession::SendFeedbackState()
 		if(input_block == 2 && !state.buttons)
 			input_block = 0;
 		else
-		{
 			chiaki_controller_state_set_idle(&state);
-			chiaki_controller_state_set_idle(&keyboard_state);
-		}
 	}
 	if((dpad_touch_shortcut1 || dpad_touch_shortcut2 || dpad_touch_shortcut3 || dpad_touch_shortcut4) && (!dpad_touch_shortcut1 || (state.buttons & dpad_touch_shortcut1)) && (!dpad_touch_shortcut2 || (state.buttons & dpad_touch_shortcut2)) && (!dpad_touch_shortcut3 || (state.buttons & dpad_touch_shortcut3)) && (!dpad_touch_shortcut4 || (state.buttons & dpad_touch_shortcut4)))
 	{
@@ -1357,7 +1343,7 @@ void StreamSession::SendFeedbackState()
 		dpad_regular_touch_switched = false;
 	if(dpad_touch_increment && !dpad_regular && (state.buttons & (CHIAKI_CONTROLLER_BUTTON_DPAD_DOWN | CHIAKI_CONTROLLER_BUTTON_DPAD_LEFT | CHIAKI_CONTROLLER_BUTTON_DPAD_RIGHT | CHIAKI_CONTROLLER_BUTTON_DPAD_UP)))
 	{
-		HandleDpadTouchEvent(&state);
+		HandleDpadTouchEvent(&state, placeholder);
 	}
 	else
 	{

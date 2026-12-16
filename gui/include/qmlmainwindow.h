@@ -1,6 +1,7 @@
 #pragma once
 
 #include "presentationwait.h"
+#include "framediagnostics.h"
 #include "streamsession.h"
 #include "settings.h"
 
@@ -176,7 +177,8 @@ public slots:
     void updateVSync();
     void updateVulkanDeferredSwap();
     void show();
-    void presentFrame(ChiakiFfmpegFrame frame, int32_t frames_lost, qint64 decoder_delivery_us = 0);
+    void presentFrame(ChiakiFfmpegFrame frame, int32_t frames_lost, qint64 decoder_delivery_us = 0,
+                      FrameDiagnostics::Ticket ticket = {});
 
     AVBufferRef *vulkanHwDeviceCtx();
 
@@ -299,7 +301,7 @@ private:
     AVFrame *metal_last_frame = nullptr;
     void updateMetalEligibility();
     void suspendMetalVideo(bool redraw);
-    bool presentMetalVideo(AVFrame *frame);
+    bool presentMetalVideo(AVFrame *frame, FrameDiagnostics::Ticket ticket);
 #endif
     struct pl_queue_params qparams;
     struct pl_frame_mix frame_mix;

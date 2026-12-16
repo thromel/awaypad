@@ -10,7 +10,7 @@ trap 'rm -rf "$scratch"' EXIT
 packages=(libavcodec libavutil libavformat libplacebo vulkan)
 clang++ -std=c++17 -O2 -Wl,-dead_strip -Igui/include -Ilib/include -Ibuild/lib/include \
     -I"$(brew --prefix openssl@3)/include" $(pkg-config --cflags "${packages[@]}") \
-    test/macosplayback.cpp build/lib/libchiaki.a build/gui/libplacebo-libav-impl.a \
+    test/macosplayback.cpp gui/src/framediagnostics.cpp build/lib/libchiaki.a build/gui/libplacebo-libav-impl.a \
     $(pkg-config --libs "${packages[@]}") -o "$scratch/playback"
 ffmpeg -nostdin -loglevel error -f lavfi -i testsrc2=size=1920x1080:rate=60 \
     -frames:v 600 -c:v hevc_videotoolbox -b:v 20M -bf 0 -f hevc "$scratch/pattern.hevc"

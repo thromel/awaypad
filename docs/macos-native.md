@@ -73,6 +73,43 @@ Vulkan handles the interface. Compatible frames go directly from VideoToolbox to
 
 On macOS 14 or later the native layer requests up to 120 Hz while visible. This gives a 60 fps stream more opportunities to display arriving frames and can use more power. The PS5 still sends at most 60 frames per second with this profile.
 
+## Play without a controller
+
+To try the controls offline, run this from your build directory's parent. The preview loads the default bindings, skips profile setup and makes no connection.
+
+```sh
+open -n "$(cat build/packaged-path)" --args --input-preview
+```
+
+To choose a layout before auto-connect, quit Chiaki and open the offline settings window.
+
+```sh
+open -n "$(cat build/packaged-path)" --args --laptop-settings
+```
+
+You can also open **Settings → Keys → Laptop controls and preview**, or press **⌘⇧L** during a stream. Click the preview to try the sticks and buttons. Press Tab to leave it. Changes apply only when you choose **Save**. The preview captures Return and Escape as controller buttons while focused.
+
+| Layout | Controls |
+| --- | --- |
+| Original bindings | Uses your saved key map and keyboard enable setting. This remains the default. |
+| Keyboard | WASD moves the left stick. IJKL moves the right stick. Hold Shift for half speed. |
+| Keyboard + pointer camera | Adds right-stick motion from the mouse or trackpad inside the window. IJKL takes priority. The camera recenters after 45 ms without motion or when the pointer leaves. |
+
+Both laptop layouts enable keyboard input and show any keys they override before saving. Opposite directions cancel until one is released. Other bindings remain available. With the default map, Return is Cross, Backspace is Circle, the arrows are the D-pad, 1 and 4 are L2 and R2, T clicks the touchpad, and O opens Options. With Mouse Touchpad enabled, left dragging still swipes and a secondary click presses the pad. The pointer stays free and can reach the window edge. Use IJKL for a continuous turn.
+
+## Inspect frame timing
+
+On macOS, open **Settings → Audio/Wifi → Frame Diagnostics** or the **Frame diagnostics** tab in the laptop settings window. Enable **Record frame timings in memory**, save and start a direct 60 fps PS5 stream over PSN. This option starts off. Enable **Show Stream Stats During Gameplay** under Audio/Wifi for live Metal fps, the 95th percentile display interval and the latest gap over 50 ms.
+
+Press **⌘⇧L** and open **Frame diagnostics** to inspect or export the latest 4,096 frames. The current history is also available after disconnect in the same app until the next session, profile switch, disabling recording while idle or quitting. Export before reconnecting. Opening a menu interrupts native presentation, so the next sample starts a new segment.
+
+- **Export timing CSV** saves relative microseconds, local frame and segment numbers, recovery flags, outcomes and gap stages. There are no network addresses, console identifiers, account data, key presses or video in the export. Empty timestamps mean unavailable.
+- The first timestamp is when the video receiver sees the first packet after transport reordering and decryption. A packet arrival gap alone cannot distinguish a console pause from network or receive-thread delays. The decoder output timestamp includes consumer scheduling.
+- Compare planned and actual release times with queue arrival to separate intentional delay from a late wakeup. Only native Metal supplies GPU and display timestamps. The fallback renderer gets its own outcome. A zero presentation timestamp counts as skipped.
+- A label marks the first stage where a long interval was observed. Missing frames, incomplete timings or overlapping delays can produce **unknown**. None of these intervals measure button-to-screen latency.
+
+**Predict recurring gaps** stays enabled by default. It can briefly hold frames for up to 50 ms. Switch it off before the next connection to compare immediate release while keeping Metal eligible. For a fair comparison, use the same stream settings, display, VSync and video preset. Confirm **Metal** in the overlay on both runs.
+
 ## Reconnect a renamed PS5
 
 If PSN returns one PS5 and you have one registered PS5 with a different name, the app can offer a one-time identity check. Confirm only if you recognize the console. Keep the existing registration in place.
@@ -114,6 +151,7 @@ Switch off **Native Metal video** in Settings for the current launch to compare 
 | --- | --- |
 | `CHIAKI_DISABLE_HIGH_REFRESH=1` | Skip the display refresh request. |
 | `CHIAKI_DISABLE_NATIVE_METAL=1` | Keep the composited renderer. |
+| `CHIAKI_DISABLE_GAP_PREDICTION=1` | Release immediately while retaining the bounded PSN queue and Metal handoff. |
 | `CHIAKI_DISABLE_GAP_PACING=1` | Bypass the PSN pacing queue and its native Metal handoff. |
 
 To test without the refresh request, run this command.

@@ -15,6 +15,7 @@ int main(int argc, char *argv[]) { return real_main(argc, argv); }
 
 #include <streamsession.h>
 #include <settings.h>
+#include <laptopdialog.h>
 #include <host.h>
 #include <controllermanager.h>
 #include <discoverymanager.h>
@@ -195,12 +196,22 @@ int real_main(int argc, char *argv[])
 	QCommandLineOption opengl_option("opengl", "Switch the renderer to OpenGL from now on, for systems where Vulkan shows a blank window or crashes (switch back under Settings > Video > Renderer Backend).");
 	parser.addOption(opengl_option);
 
+	QCommandLineOption preview_option("input-preview", "Try laptop controls offline with default mappings. No profile is loaded or saved.");
+	QCommandLineOption laptop_option("laptop-settings", "Configure laptop controls and frame diagnostics without connecting.");
+	parser.addOption(preview_option);
+	parser.addOption(laptop_option);
 	parser.process(app);
+	if(parser.isSet(preview_option))
+	{
+		LaptopDialog preview(nullptr);
+		preview.show();
+		return app.exec();
+	}
 	QStringList args = parser.positionalArguments();
 
 	Settings settings(parser.isSet(profile_option) ? parser.value(profile_option) : QString());
 	bool exit_app_on_stream_exit = parser.isSet(stream_exit_option);
-	if(parser.isSet(profile_option))
+	if(parser.isSet(profile_option) && !parser.isSet(laptop_option))
 		settings.SetCurrentProfile(parser.value(profile_option));
 	Settings alt_settings(parser.isSet(profile_option) ? "" : settings.GetCurrentProfile());
 	if(!settings.GetCurrentProfile().isEmpty())
@@ -208,6 +219,13 @@ int real_main(int argc, char *argv[])
 	bool use_alt_settings = false;
 	if(!parser.isSet(profile_option))
 		use_alt_settings = true;
+
+	if(parser.isSet(laptop_option))
+	{
+		LaptopDialog dialog(use_alt_settings ? &alt_settings : &settings);
+		dialog.show();
+		return app.exec();
+	}
 
 	if(parser.isSet(opengl_option))
 	{

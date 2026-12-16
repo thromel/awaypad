@@ -29,6 +29,7 @@
 
 #include "audiooutputring.h"
 #include "exception.h"
+#include "laptopinput.h"
 #include "sessionlog.h"
 #include "controllermanager.h"
 #include "settings.h"
@@ -70,8 +71,11 @@ class SdeckHapticsWorker;
 
 	struct StreamSessionConnectInfo
 	{
-		Settings *settings;
+		Settings *settings = nullptr;
 		QMap<Qt::Key, int> key_map;
+		int laptop_profile = 0;
+		int laptop_sensitivity = 100;
+		bool frame_diagnostics_enabled = false;
 		Decoder decoder;
 		QString hw_decoder;
 		AVBufferRef *hw_device_ctx;
@@ -126,6 +130,8 @@ class SdeckHapticsWorker;
 		uint dpad_touch_shortcut3;
 		uint dpad_touch_shortcut4;
 
+	void ReloadInputAndDiagnostics();
+	bool UsesPsnFrameDelivery() const;
 	StreamSessionConnectInfo() {}
 	StreamSessionConnectInfo(
 			Settings *settings,
@@ -221,7 +227,9 @@ class StreamSession : public QObject
 		bool rumble_haptics_connected;
 		bool rumble_haptics_on;
 		float PS_TOUCHPAD_MAX_X, PS_TOUCHPAD_MAX_Y;
-		ChiakiControllerState keyboard_state;
+		LaptopInput laptop_input;
+		QTimer pointer_timer;
+		ChiakiControllerState mouse_state;
 		ChiakiControllerState touch_state;
 		QMap<int, uint8_t> touch_tracker;
 		int8_t mouse_touch_id;
@@ -245,6 +253,7 @@ class StreamSession : public QObject
 		bool start_mic_unmuted;
 		bool session_started;
 
+		bool frame_diagnostics_enabled = false;
 		ChiakiFfmpegDecoder *ffmpeg_decoder;
 		void TriggerFfmpegFrameAvailable();
 #if CHIAKI_LIB_ENABLE_PI_DECODER
@@ -295,6 +304,7 @@ class StreamSession : public QObject
 		QMap<Qt::Key, int> key_map;
 		QElapsedTimer connect_timer;
 
+		void ComposeFeedbackState(bool placeholder);
 		void StartAudioOutDrainThread();
 		void StopAudioOutDrainThread();
 		void AudioOutDrainThreadMain();
@@ -360,10 +370,14 @@ class StreamSession : public QObject
 
 		ChiakiLog *GetChiakiLog()				{ return log.GetChiakiLog(); }
 		QList<Controller *> GetControllers()	{ return controllers.values(); }
+		bool IsFrameDiagnosticsEnabled() const { return frame_diagnostics_enabled; }
 		ChiakiFfmpegDecoder *GetFfmpegDecoder()	{ return ffmpeg_decoder; }
 #if CHIAKI_LIB_ENABLE_PI_DECODER
 		ChiakiPiDecoder *GetPiDecoder()	{ return pi_decoder; }
 #endif
+		void ConfigureLaptopInput(int profile, int sensitivity);
+		void ResetLaptopInput();
+		void ResetLaptopPointer();
 		void HandleKeyboardEvent(QKeyEvent *event);
 		void HandleTouchEvent(QTouchEvent *event, qreal width, qreal height);
 		void HandleDpadTouchEvent(ChiakiControllerState *state, bool placeholder = false);
@@ -377,7 +391,7 @@ class StreamSession : public QObject
 		void DrainMicRingBuffer();
 		void ReadMic(const QByteArray &micdata);
 
-		void BlockInput(bool block) { input_block = block ? 1 : 2; SendFeedbackState(); }
+		void BlockInput(bool block);
 
 	signals:
 		void FfmpegFrameAvailable();

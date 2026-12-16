@@ -3,6 +3,7 @@
 #pragma once
 
 #include "periodicgap.h"
+#include "framediagnostics.h"
 #include <chiaki/ffmpegdecoder.h>
 extern "C" {
 #include <libavutil/hwcontext.h>
@@ -27,12 +28,16 @@ public:
     static constexpr size_t capacity = 5;
     enum class Wake { Posted, Timer };
 
+    explicit PresentationQueue(bool predictGaps = true, std::shared_ptr<FrameDiagnostics> diagnostics = {})
+        : predictGaps(predictGaps), diagnostics(std::move(diagnostics)) {}
+
     struct Item {
         std::unique_ptr<AVFrame, FreeFrame> frame;
         double pts = 0, duration = 0;
         bool recovered = false;
         int32_t lost = 0;
         int64_t arrival = 0, due = 0;
+        FrameDiagnostics::Timing stages;
 
         ChiakiFfmpegFrame release()
         {
@@ -42,13 +47,14 @@ public:
 
     struct Result {
         Item item;
+        FrameDiagnostics::Ticket ticket;
         int64_t nextDeadline = 0;
         size_t queued = 0;
     };
 
     // Takes ownership. Only the first producer since the last posted wake
     // needs to schedule a GUI event. A timer wake cannot consume that event.
-    bool push(ChiakiFfmpegFrame frame, int32_t lost, int64_t arrival)
+    bool push(ChiakiFfmpegFrame frame, int32_t lost, int64_t arrival, FrameDiagnostics::Timing stages = {})
     {
         Item item;
         item.frame.reset(frame.frame);
@@ -57,6 +63,7 @@ public:
         item.recovered = frame.recovered;
         item.lost = lost;
         item.arrival = arrival;
+        item.stages = stages;
 
         // Opening a menu can change the representation of the same video
         // between a VideoToolbox surface and its mapped NV12 planes.
@@ -69,13 +76,15 @@ public:
         std::lock_guard<std::mutex> lock(mutex);
         if (frame.frame->width != width || frame.frame->height != height || contentFormat != format) {
             while (count)
-                pop();
+                recordDiscard(pop());
+            if (diagnostics && width)
+                diagnostics->segment();
             timing = {};
             width = frame.frame->width;
             height = frame.frame->height;
             format = contentFormat;
         }
-        item.due = timing.deadline(arrival);
+        item.due = predictGaps ? timing.deadline(arrival) : arrival;
         if (count == capacity)
             discardOldest();
         at(count) = std::move(item);
@@ -100,8 +109,11 @@ public:
         }
         while (count > 1 && at(1).due <= now)
             discardOldest();
-        if (at(0).due <= now)
+        if (at(0).due <= now) {
             result.item = pop();
+            if (diagnostics)
+                result.ticket = diagnostics->begin(result.item.stages, result.item.arrival, now, result.item.due);
+        }
         if (count)
             result.nextDeadline = at(0).due;
         result.queued = count;
@@ -109,6 +121,8 @@ public:
     }
 
 private:
+    const bool predictGaps;
+    const std::shared_ptr<FrameDiagnostics> diagnostics;
     std::mutex mutex;
     std::array<Item, capacity> items;
     size_t head = 0, count = 0;
@@ -126,9 +140,16 @@ private:
         return item;
     }
 
+    void recordDiscard(const Item &stale)
+    {
+        if (diagnostics)
+            diagnostics->discarded(stale.stages, stale.arrival, stale.due);
+    }
+
     void discardOldest()
     {
         Item stale = pop();
+        recordDiscard(stale);
         Item &next = at(0);
         next.lost = static_cast<int32_t>(std::min<int64_t>(std::numeric_limits<int32_t>::max(),
                 static_cast<int64_t>(next.lost) + stale.lost + 1));

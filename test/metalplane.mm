@@ -20,6 +20,7 @@ extern "C" {
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 
 #define CHECK(condition) do { if (!(condition)) { \
     std::fprintf(stderr, "line %d: %s\n", __LINE__, #condition); std::exit(1); \
@@ -57,7 +58,8 @@ static CAMetalLayer *videoLayer(NSView *view)
     return nil;
 }
 
-static bool submitFrame(MacVideoPlane &plane, int mode, bool highQuality, bool hdr = false, bool vsync = true)
+static bool submitFrame(MacVideoPlane &plane, int mode, bool highQuality, bool hdr = false, bool vsync = true,
+                        FrameDiagnostics *diagnostics = nullptr)
 {
     @autoreleasepool {
         NSDictionary *attributes = @{
@@ -92,7 +94,14 @@ static bool submitFrame(MacVideoPlane &plane, int mode, bool highQuality, bool h
         CHECK(frame->buf[0]);
         ++framesAlive;
         bool dropped = false;
-        const bool accepted = plane.submit(frame, mode, -1.0f, highQuality, vsync, &dropped);
+        FrameDiagnostics::Ticket ticket;
+        if (diagnostics) {
+            timespec now{};
+            CHECK(!clock_gettime(CLOCK_MONOTONIC, &now));
+            const uint64_t us = now.tv_sec * 1000000 + now.tv_nsec / 1000;
+            ticket = diagnostics->begin({}, us, us);
+        }
+        const bool accepted = plane.submit(frame, mode, -1.0f, highQuality, vsync, &dropped, ticket);
         CHECK(!dropped);
         av_frame_free(&frame); // Release the producer's reference before GPU completion.
         return accepted;
@@ -143,8 +152,15 @@ int main(int argc, char **argv)
                     CHECK(!videoLayer(view) || videoLayer(view).hidden);
                 }
             }
-            CHECK(submitFrame(plane, 0, true));
+            FrameDiagnostics diagnostics;
+            CHECK(submitFrame(plane, 0, true, false, true, &diagnostics));
             CHECK(waitUntil([&] { return shownAtBackingSize(view); }));
+            // GPU work is observable even when the window is hidden. There is
+            // no guarantee of a presentation callback until it becomes visible.
+            auto summary = diagnostics.snapshot().summary;
+            CHECK(summary.frames == 1 && summary.submitted == 1 && summary.gpuSamples == 1);
+            CHECK(summary.gpuP95Ms >= 0 && summary.gpuP95Ms < 3000);
+            diagnostics.segment();
 
             window.resize(511, 337);
             CHECK(waitUntil([&] { return CGSizeEqualToSize(view.bounds.size, CGSizeMake(511, 337)); }));

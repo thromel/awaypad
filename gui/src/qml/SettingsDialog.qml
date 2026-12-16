@@ -95,7 +95,7 @@ DialogView {
         case 2: item = consoleSelection; break;
         case 3: item = audioOutDevice; break;
         case 4: item = registerNewButton; break;
-        case 5: item = resetAllKeys; break;
+        case 5: item = laptopSettings; break;
         case 6: item = controllerMappingChange; break;
         case 7: item = firstRemoteFocusableItem(); break;
         case 8: item = profile; break;
@@ -1852,6 +1852,24 @@ DialogView {
                         }
 
                         Label {
+                            visible: diagnosticsButton.visible
+                            Layout.alignment: Qt.AlignRight
+                            text: qsTr("Frame Diagnostics")
+                        }
+
+                        C.Button {
+                            id: diagnosticsButton
+                            visible: Qt.platform.os === "osx"
+                            text: qsTr("Open")
+                            onClicked: Chiaki.openLaptopSettings(true)
+                        }
+
+                        Label {
+                            visible: diagnosticsButton.visible
+                            text: qsTr("PS5 · PSN · 60 fps")
+                        }
+
+                        Label {
                             Layout.alignment: Qt.AlignRight
                             text: qsTr("Show Stream Stats During Gameplay")
                         }
@@ -2234,8 +2252,23 @@ DialogView {
                         rowSpacing: 3
                         columnSpacing: 10
 
+                        C.Button {
+                            id: laptopSettings
+                            Layout.columnSpan: 3
+                            Layout.alignment: Qt.AlignHCenter
+                            text: Qt.platform.os === "osx" ? qsTr("Laptop controls and preview  ·  ⌘⇧L in game")
+                                                           : qsTr("Laptop controls and preview  ·  Ctrl+Shift+L in game")
+                            onClicked: Chiaki.openLaptopSettings(false)
+                            firstInFocusChain: true
+                            onActiveFocusChanged: if (activeFocus) keysFlick.ensureItemVisible(this)
+                            KeyNavigation.priority: KeyNavigation.BeforeItem
+                            KeyNavigation.down: resetAllKeys
+                        }
+
                         Button {
                             id: resetAllKeys
+                            KeyNavigation.priority: KeyNavigation.BeforeItem
+                            KeyNavigation.up: laptopSettings
                             text: "Reset All Keys"
                             Layout.alignment: Qt.AlignRight
                             property bool firstInFocusChain: true

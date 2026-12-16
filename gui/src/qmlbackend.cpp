@@ -7,6 +7,7 @@
 #include "psntoken.h"
 #include "psnhostmatch.h"
 #include "presentationqueue.h"
+#include "laptopdialog.h"
 #include "systemdinhibit.h"
 #include "chiaki/remote/holepunch.h"
 #ifdef Q_OS_MACOS
@@ -65,16 +66,17 @@ class PsnFrameDelivery final : public QObject
     using FrameTimer = QTimer;
 #endif
 public:
-    explicit PsnFrameDelivery(QmlMainWindow *window) : window(window)
+    PsnFrameDelivery(QmlMainWindow *window, bool predictGaps, std::shared_ptr<FrameDiagnostics> diagnostics)
+        : window(window), queue(predictGaps, std::move(diagnostics))
     {
         timer.setSingleShot(true);
         timer.setTimerType(Qt::PreciseTimer);
         connect(&timer, &FrameTimer::timeout, this, [this] { release(PresentationQueue::Wake::Timer); });
     }
 
-    void post(ChiakiFfmpegFrame frame, int32_t lost, qint64 arrival)
+    void post(ChiakiFfmpegFrame frame, int32_t lost, qint64 arrival, FrameDiagnostics::Timing timing)
     {
-        if (queue.push(frame, lost, arrival))
+        if (queue.push(frame, lost, arrival, timing))
             QMetaObject::invokeMethod(this, [this] { release(PresentationQueue::Wake::Posted); }, Qt::QueuedConnection);
     }
 
@@ -105,7 +107,7 @@ private:
             qCInfo(chiakiGui).nospace() << "[pacer] frame " << item.arrival << " " << item.due
                 << " " << now << " " << result.queued << " " << exposed;
         }
-        window->presentFrame(item.release(), item.lost, item.due);
+        window->presentFrame(item.release(), item.lost, item.due, std::move(result.ticket));
     }
 
     QmlMainWindow *window;
@@ -611,8 +613,40 @@ void QmlBackend::teardownSession()
     //    releasing decoder surfaces and before a new session can begin.
     delete frame_delivery;
     frame_delivery = nullptr;
+    if (frame_diagnostics) {
+        frame_diagnostics->segment();
+        if (settings != session_info.settings || !settings->GetFrameDiagnosticsEnabled())
+            frame_diagnostics.reset();
+    }
     session->deleteLater();
     session = nullptr;
+}
+
+void QmlBackend::openLaptopSettings(bool diagnosticsTab)
+{
+    auto *dialog = new LaptopDialog(settings, diagnosticsTab,
+            settings == session_info.settings ? frame_diagnostics : nullptr);
+    connect(settings, &Settings::CurrentProfileChanged, dialog, &QDialog::reject);
+    connect(settings, &QObject::destroyed, dialog, &QDialog::reject);
+    if (session) {
+        window->grabInput();
+        connect(dialog, &QDialog::finished, this, [this, active = session] {
+            if (session == active)
+                window->releaseInput();
+        });
+    }
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->winId();
+    dialog->windowHandle()->setTransientParent(window);
+    connect(this, &QObject::destroyed, dialog, &QDialog::reject);
+    connect(dialog, &QDialog::accepted, this, [this] {
+        if (session)
+            session->ConfigureLaptopInput(settings->GetLaptopProfile(), settings->GetLaptopSensitivity());
+        else if (!settings->GetFrameDiagnosticsEnabled())
+            frame_diagnostics.reset();
+    });
+    dialog->setWindowModality(Qt::ApplicationModal);
+    dialog->show();
 }
 
 QmlMainWindow *QmlBackend::qmlWindow() const
@@ -694,6 +728,8 @@ QList<QmlController*> QmlBackend::qmlControllers() const
 
 void QmlBackend::profileChanged()
 {
+    if (!session)
+        frame_diagnostics.reset();
     QString profile = settings->GetCurrentProfile();
     Settings *settings_copy = new Settings(profile);
     if(settings_allocd)
@@ -1029,7 +1065,15 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         return;
     }
 
-    session_info = connect_info;
+    if (connect_info.settings != settings) {
+        qCWarning(chiakiGui) << "Ignoring a connection request from an inactive profile";
+        return;
+    }
+    // PSN resume can reuse the previous connection after settings changed.
+    if (&connect_info == &session_info)
+        session_info.ReloadInputAndDiagnostics();
+    else
+        session_info = connect_info;
     window->setStreamMaxFPS(connect_info.video_profile.max_fps);
     disable_zero_copy.storeRelaxed(!settings->GetUseZeroCopy());
     {
@@ -1180,11 +1224,17 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         return;
     }
 
+    frame_diagnostics.reset();
 #ifdef Q_OS_MACOS
-    if (!connect_info.duid.isEmpty() && chiaki_target_is_ps5(connect_info.target)
-            && connect_info.video_profile.max_fps == 60 && settings->GetDirectFrameMapping()
-            && !qEnvironmentVariableIsSet("CHIAKI_DISABLE_GAP_PACING"))
-        frame_delivery = new PsnFrameDelivery(window);
+    if (session_info.UsesPsnFrameDelivery()) {
+        // Prediction only changes deadlines. Both modes retain the same
+        // bounded GUI handoff and native VideoToolbox surface eligibility.
+        const bool predict = settings->GetGapPredictionEnabled()
+                && !qEnvironmentVariableIsSet("CHIAKI_DISABLE_GAP_PREDICTION");
+        if (session->IsFrameDiagnosticsEnabled())
+            frame_diagnostics = std::make_shared<FrameDiagnostics>();
+        frame_delivery = new PsnFrameDelivery(window, predict, frame_diagnostics);
+    }
 #endif
     connect(session, &StreamSession::FfmpegFrameAvailable, frame_thread->parent(), [this, use_opengl_renderer]() {
         ChiakiFfmpegDecoder *decoder = session->GetFfmpegDecoder();
@@ -1193,7 +1243,10 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
             return;
         }
         int32_t frames_lost;
-        ChiakiFfmpegFrame frame = chiaki_ffmpeg_decoder_pull_frame(decoder, &frames_lost);
+        ChiakiVideoTiming timing{};
+        ChiakiFfmpegFrame frame = frame_diagnostics
+                ? chiaki_ffmpeg_decoder_pull_frame_timed(decoder, &frames_lost, &timing)
+                : chiaki_ffmpeg_decoder_pull_frame(decoder, &frames_lost);
         if (!frame.frame)
             return;
         logDecoderDeliveryStats(static_cast<qint64>(chiaki_time_now_monotonic_us()), frames_lost, frame.recovered);
@@ -1211,6 +1264,8 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
 #endif
         if (!native_surface && !prepareFrameForPresentation(frame, use_opengl_renderer))
         {
+            if (frame_diagnostics)
+                frame_diagnostics->preparationFailed(FrameDiagnostics::Timing::from(timing));
             av_frame_free(&frame.frame);
             return;
         }
@@ -1227,7 +1282,7 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
 
         const qint64 delivery_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
         if (frame_delivery) {
-            frame_delivery->post(frame, frames_lost, delivery_us);
+            frame_delivery->post(frame, frames_lost, delivery_us, FrameDiagnostics::Timing::from(timing));
             return;
         }
         QmlMainWindow *target_window = window;

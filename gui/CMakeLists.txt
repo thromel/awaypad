@@ -53,6 +53,11 @@ set(SOURCE_FILES
 	src/qmlbackend.cpp
 	include/qmlcontroller.h
 	src/qmlcontroller.cpp
+	include/framediagnostics.h
+	src/framediagnostics.cpp
+	include/laptopinput.h
+	include/laptopdialog.h
+	src/laptopdialog.cpp
 	include/qmlsettings.h
 	src/qmlsettings.cpp
 	include/qmlsvgprovider.h

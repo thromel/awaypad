@@ -169,6 +169,12 @@ public:
 
 #ifdef Q_OS_MACOS
         makeRow(tr("video"), QColor(QStringLiteral("#90caf9")), titleFont, valueFont, rendererValue);
+        timingRow = makeRow(tr("fps · p95 interval"), QColor(QStringLiteral("#90caf9")), titleFont, valueFont, timingValue);
+        gapRow = makeRow(tr("gaps >50 ms"), QColor(QStringLiteral("#ffcc80")), titleFont, valueFont, gapValue);
+        timingRow->hide();
+        gapRow->hide();
+        diagnosticTimer.setInterval(1000);
+        connect(&diagnosticTimer, &QTimer::timeout, this, &StatsOverlayWidget::refreshDiagnostics);
 #endif
         bitrateRow = makeRow(tr("Mbps"), QColor(QStringLiteral("#00a7ff")), titleFont, valueFont, bitrateValue);
         queueRow = makeRow(tr("queue depth avg"), QColor(QStringLiteral("#90caf9")), titleFont, valueFont, queueDepthValue);
@@ -194,6 +200,14 @@ public:
 
     void setOverlayVisible(bool visible)
     {
+#ifdef Q_OS_MACOS
+        if (visible) {
+            refreshDiagnostics();
+            diagnosticTimer.start();
+        } else {
+            diagnosticTimer.stop();
+        }
+#endif
         if (visible) {
             updateTransientParent();
             syncGeometry();
@@ -234,6 +248,10 @@ public:
         if (current_session)
             QObject::disconnect(current_session, nullptr, this, nullptr);
         current_session = session;
+#ifdef Q_OS_MACOS
+        timingRow->hide();
+        gapRow->hide();
+#endif
         if (current_session) {
             connect(current_session, &StreamSession::MeasuredBitrateChanged, this, &StatsOverlayWidget::refresh);
             connect(current_session, &StreamSession::AveragePacketLossChanged, this, &StatsOverlayWidget::refresh);
@@ -295,7 +313,27 @@ private:
     QWidget *droppedFramesRow = nullptr;
     QWidget *lostFramesRow = nullptr;
 #ifdef Q_OS_MACOS
+    QTimer diagnosticTimer;
+    QWidget *timingRow = nullptr;
+    QWidget *gapRow = nullptr;
+    QLabel *timingValue = nullptr;
+    QLabel *gapValue = nullptr;
     QLabel *rendererValue = nullptr;
+
+    void refreshDiagnostics()
+    {
+        auto *trace = backend && current_session && owner && owner->metalVideoVisible()
+                ? backend->frameDiagnostics() : nullptr;
+        timingRow->setVisible(trace);
+        gapRow->setVisible(trace);
+        if (!trace)
+            return;
+        const auto stats = trace->snapshot().summary;
+        timingValue->setText(stats.intervalSamples
+                ? tr("%1 · %2 ms").arg(stats.presentedFps, 0, 'f', 1).arg(stats.intervalP95Ms, 0, 'f', 1)
+                : tr("Measuring…"));
+        gapValue->setText(tr("%1 · %2").arg(stats.gaps).arg(QString::fromStdString(stats.lastGap)));
+    }
 #endif
     QLabel *bitrateValue = nullptr;
     QLabel *queueDepthValue = nullptr;
@@ -2814,6 +2852,8 @@ void QmlMainWindow::suspendMetalVideo(bool redraw)
 {
     if (!metal_last_frame)
         return;
+    if (auto *trace = backend ? backend->frameDiagnostics() : nullptr)
+        trace->segment();
     metal_plane->hide();
     // The console may stop sending frames while a dialog is open. Reuse the
     // latest surface immediately so the background never jumps back to startup.
@@ -2825,13 +2865,13 @@ void QmlMainWindow::suspendMetalVideo(bool redraw)
         av_frame_free(&last.frame);
 }
 
-bool QmlMainWindow::presentMetalVideo(AVFrame *frame)
+bool QmlMainWindow::presentMetalVideo(AVFrame *frame, FrameDiagnostics::Ticket ticket)
 {
     if (!backend->acceptsMetalSurface() || !backend->zeroCopy() || !isExposed())
         return false;
     bool dropped = false;
     if (!metal_plane->submit(frame, int(video_mode), zoom_factor,
-            video_preset == VideoPreset::HighQuality, settings->GetVSyncEnabled(), &dropped))
+            video_preset == VideoPreset::HighQuality, settings->GetVSyncEnabled(), &dropped, std::move(ticket)))
         return false;
     if (dropped) {
         dropped_frames_current.fetchAndAddRelaxed(1);
@@ -3116,7 +3156,8 @@ bool QmlMainWindow::configuredFrameMixerEnabledForScheduling() const
     return frame_mixer_config(settings) != nullptr;
 }
 
-void QmlMainWindow::presentFrame(ChiakiFfmpegFrame frame, int32_t frames_lost, qint64 decoder_delivery_us)
+void QmlMainWindow::presentFrame(ChiakiFfmpegFrame frame, int32_t frames_lost, qint64 decoder_delivery_us,
+                                 FrameDiagnostics::Ticket ticket)
 {
     const qint64 present_entry_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
     if (decoder_delivery_us > 0 && present_entry_us >= decoder_delivery_us) {
@@ -3135,16 +3176,21 @@ void QmlMainWindow::presentFrame(ChiakiFfmpegFrame frame, int32_t frames_lost, q
 
 #ifdef Q_OS_MACOS
     if (frame.frame->format == AV_PIX_FMT_VIDEOTOOLBOX) {
-        if (presentMetalVideo(frame.frame))
+        if (presentMetalVideo(frame.frame, ticket))
             return;
         // Includes unsupported color formats, backpressure, and UI transitions.
         if (!backend->prepareFrameForPresentation(frame, false)) {
+            ticket.failed();
             av_frame_free(&frame.frame);
             suspendMetalVideo(true);
             return;
         }
     }
+    if (ticket)
+        ticket.fallback();
     suspendMetalVideo(false);
+#else
+    Q_UNUSED(ticket);
 #endif
 
     if (bypass_frame_queue) {
@@ -7819,6 +7865,12 @@ bool QmlMainWindow::handleShortcut(QKeyEvent *event)
         if (session)
             session->ToggleMute();
         return true;
+    case Qt::Key_L:
+        if (event->modifiers() != (Qt::ControlModifier | Qt::ShiftModifier) || !session || grab_input)
+            return false;
+        if (!event->isAutoRepeat())
+            backend->openLaptopSettings(false);
+        return true;
     case Qt::Key_O:
         emit menuRequested();
         return true;
@@ -7845,12 +7897,24 @@ bool QmlMainWindow::nvidiaCard() const
 bool QmlMainWindow::event(QEvent *event)
 {
     switch (event->type()) {
+    case QEvent::WindowDeactivate:
+    case QEvent::FocusOut:
+    case QEvent::TouchCancel:
+        if (session)
+            session->ResetLaptopInput();
+        break;
+    case QEvent::Leave:
+        if (session)
+            session->ResetLaptopPointer();
+        break;
     case QEvent::MouseMove:
     case QEvent::MouseButtonPress:
     case QEvent::MouseButtonRelease:
         if (static_cast<QMouseEvent*>(event)->source() != Qt::MouseEventNotSynthesized)
             return true;
         if (session && !grab_input) {
+            if (!isActive())
+                return true;
             if (event->type() == QEvent::MouseMove)
                 session->HandleMouseMoveEvent(static_cast<QMouseEvent*>(event), width(), height());
             else if (event->type() == QEvent::MouseButtonPress)
@@ -7865,6 +7929,8 @@ bool QmlMainWindow::event(QEvent *event)
         if(!settings->GetFullscreenDoubleClickEnabled())
             break;
         if (session && !grab_input) {
+            if (!isActive())
+                return true;
             if (windowState() != Qt::WindowFullScreen)
                 fullscreenTime();
             else
@@ -7876,6 +7942,8 @@ bool QmlMainWindow::event(QEvent *event)
             return true;
     case QEvent::KeyRelease:
         if (session && !grab_input) {
+            if (!isActive())
+                return true;
             QKeyEvent *e = static_cast<QKeyEvent*>(event);
             if (!e->spontaneous()) {
                 QGuiApplication::sendEvent(quick_window, event);
@@ -7891,6 +7959,8 @@ bool QmlMainWindow::event(QEvent *event)
     case QEvent::TouchUpdate:
     case QEvent::TouchEnd:
         if (session && !grab_input) {
+            if (!isActive())
+                return true;
             session->HandleTouchEvent(static_cast<QTouchEvent*>(event), width(), height());
             return true;
         }
