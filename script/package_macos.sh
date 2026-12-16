@@ -5,19 +5,12 @@ umask 022
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 build="$repo/build"
 src="$build/gui/chiaki.app"
-icd="${CHIAKI_MOLTENVK_DIR:-/Applications/chiaki-ng.app/Contents/Resources/vulkan/icd.d}"
-if [[ ! -f "$icd/libMoltenVK.dylib" || ! -f "$icd/MoltenVK_icd.json" ]]; then
-    echo "Set CHIAKI_MOLTENVK_DIR to the directory containing libMoltenVK.dylib and MoltenVK_icd.json." >&2
-    exit 1
-fi
 prefix="$(brew --prefix)"
 qt="$prefix/opt/qt@6/bin"
 steam="$build/third-party/cpp-steam-tools"
 test -x "$src/Contents/MacOS/chiaki"
 test -x "$qt/macdeployqt"
 lipo -verify_arch arm64 "$src/Contents/MacOS/chiaki"
-lipo -verify_arch arm64 "$icd/libMoltenVK.dylib"
-codesign --verify --strict "$icd/libMoltenVK.dylib"
 stage="$(mktemp -d "$build/package.XXXXXXXX")"
 printf 'Staging in %s\n' "$stage"
 app="$stage/chiaki-ng.app"
@@ -41,14 +34,20 @@ deploy_qt() {
         -libpath="$prefix/lib" -libpath="$steam"
 }
 deploy_qt
-mkdir -p "$resources/vulkan/icd.d"
-cp "$icd/MoltenVK_icd.json" "$resources/vulkan/icd.d/"
-if [[ "$(lipo -archs "$icd/libMoltenVK.dylib")" = arm64 ]]; then
-    cp "$icd/libMoltenVK.dylib" "$resources/vulkan/icd.d/"
-else
-    lipo "$icd/libMoltenVK.dylib" -thin arm64 -output "$resources/vulkan/icd.d/libMoltenVK.dylib"
-fi
+python3 "$repo/script/prepare_moltenvk.py" "$build/deps" "$resources"
 deploy_qt
+
+# Include project and source-submodule notices. A redistributable build
+# also needs a review of every bundled framework and transitive dependency.
+notices="$resources/Licenses"
+mkdir -p "$notices"
+cp "$repo/COPYING" "$notices/Chiaki.txt"
+cp "$repo/LICENSES/AGPL-3.0-only-OpenSSL.txt" "$notices/"
+cp "$repo/third-party/curl/COPYING" "$notices/curl.txt"
+cp "$repo/third-party/nanopb/LICENSE.txt" "$notices/nanopb.txt"
+cp "$repo/third-party/jerasure/License.txt" "$notices/jerasure.txt"
+cp "$repo/third-party/gf-complete/License.txt" "$notices/gf-complete.txt"
+cp "$repo/third-party/cpp-steam-tools/LICENSE" "$notices/cpp-steam-tools.txt"
 helper="$frameworks/QtWebEngineCore.framework/Versions/A/Helpers/QtWebEngineProcess.app"
 test -x "$helper/Contents/MacOS/QtWebEngineProcess"
 test -f "$resources/qml/QtWebEngine/qmldir"
@@ -74,7 +73,8 @@ done
 python3 - "$contents" "$prefix" "$steam" <<'PY'
 import os, re, shutil, subprocess, sys
 from pathlib import Path
-contents, brew, steam = map(Path, sys.argv[1:])
+# /tmp and /var are symlinks on macOS. Compare canonical locations on both sides.
+contents, brew, steam = (Path(arg).resolve() for arg in sys.argv[1:])
 frameworks = contents / 'Frameworks'
 executables = {'chiaki', 'QtWebEngineProcess'}
 system = ('/System/', '/usr/lib/')
