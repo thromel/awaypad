@@ -52,14 +52,20 @@ int main()
         }
         CHECK(last - expected >= 48000);
         if (miss) {
+            // A missed prediction used to release the last pair 1.34 ms
+            // apart when the remaining hold fell below one frame.
+            int64_t totalHold = 0;
             for (int i = 1; i <= 30; ++i) {
                 int64_t now = expected + i * frame;
                 int64_t due = clock.deadline(now);
-                CHECK(due > last && due <= now + PeriodicGap::maxHold);
+                CHECK(due - last >= 13666);
+                CHECK(due >= now && due <= now + PeriodicGap::maxHold);
+                totalHold += due - now;
                 if (i >= 22)
                     CHECK(due == now);
                 last = due;
             }
+            CHECK(totalHold <= 450000);
             CHECK(!clock.prediction());
         } else {
             const int64_t next = expected + 6 * frame;

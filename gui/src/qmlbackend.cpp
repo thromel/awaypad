@@ -35,6 +35,10 @@
 #include <QDesktopServices>
 #include <QtConcurrent>
 #include <QTimer>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+#include <QChronoTimer>
+#include <chrono>
+#endif
 #include <memory>
 
 extern "C" {
@@ -55,12 +59,17 @@ static bool detailedVerboseTelemetryEnabled()
 // timer and its posted wake, then releases all queued frames together.
 class PsnFrameDelivery final : public QObject
 {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    using FrameTimer = QChronoTimer;
+#else
+    using FrameTimer = QTimer;
+#endif
 public:
     explicit PsnFrameDelivery(QmlMainWindow *window) : window(window)
     {
         timer.setSingleShot(true);
         timer.setTimerType(Qt::PreciseTimer);
-        connect(&timer, &QTimer::timeout, this, [this] { release(PresentationQueue::Wake::Timer); });
+        connect(&timer, &FrameTimer::timeout, this, [this] { release(PresentationQueue::Wake::Timer); });
     }
 
     void post(ChiakiFfmpegFrame frame, int32_t lost, qint64 arrival)
@@ -75,11 +84,18 @@ private:
         const qint64 now = chiaki_time_now_monotonic_us();
         const bool exposed = window->isExposed();
         auto result = queue.takeDue(now, exposed, wake);
-        if (result.nextDeadline) {
-            const qint64 remaining = result.nextDeadline - now;
-            timer.start(static_cast<int>(std::max<qint64>(1, (remaining + 999) / 1000)));
-        } else {
+        // An arriving frame need not restart the timer for the same head.
+        if (!result.nextDeadline) {
             timer.stop();
+        } else if (!timer.isActive() || armedDeadline != result.nextDeadline) {
+            armedDeadline = result.nextDeadline;
+            const qint64 remaining = std::max<qint64>(1, armedDeadline - chiaki_time_now_monotonic_us());
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+            timer.setInterval(std::chrono::microseconds(remaining));
+            timer.start();
+#else
+            timer.start(static_cast<int>((remaining + 999) / 1000));
+#endif
         }
 
         auto &item = result.item;
@@ -95,7 +111,8 @@ private:
     QmlMainWindow *window;
     const bool verify = qEnvironmentVariableIntValue("CHIAKI_VERIFY_PACING") == 1;
     PresentationQueue queue;
-    QTimer timer;
+    FrameTimer timer;
+    qint64 armedDeadline = 0;
 };
 
 static void logDecoderDeliveryStats(qint64 now_us, int32_t frames_lost, bool recovered)

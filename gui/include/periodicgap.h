@@ -30,6 +30,7 @@ public:
         }
         if (interval >= 65000)
             observe(lastArrival);
+        const bool draining = lastDeadline > lastArrival;
         lastArrival = arrival;
 
         // Spread three extra frame intervals over about a second, then
@@ -38,10 +39,10 @@ public:
         int64_t due = arrival;
         if (predicted && arrival >= predicted - 950000 && arrival <= predicted + 20000) {
             due = std::clamp(lastDeadline + 17600, arrival, arrival + maxHold);
-        } else if (lastDeadline > arrival) {
-            // A false alarm or early burst: drain smoothly, never moving
-            // a deadline backwards or holding on to a permanent backlog.
-            due = std::min(lastDeadline + 14000, arrival + maxHold);
+        } else if (draining) {
+            // Recover about 3 ms per 60 Hz frame, including the last
+            // partial frame of reserve. A real gap clears it immediately.
+            due = std::clamp(lastDeadline + 13666, arrival, arrival + maxHold);
         }
         lastDeadline = due;
         return due;
