@@ -5,13 +5,18 @@ umask 022
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 build="$repo/build"
 src="$build/gui/chiaki.app"
-icd=/Applications/chiaki-ng.app/Contents/Resources/vulkan/icd.d
+icd="${CHIAKI_MOLTENVK_DIR:-/Applications/chiaki-ng.app/Contents/Resources/vulkan/icd.d}"
+if [[ ! -f "$icd/libMoltenVK.dylib" || ! -f "$icd/MoltenVK_icd.json" ]]; then
+    echo "Set CHIAKI_MOLTENVK_DIR to the directory containing libMoltenVK.dylib and MoltenVK_icd.json." >&2
+    exit 1
+fi
 prefix="$(brew --prefix)"
 qt="$prefix/opt/qt@6/bin"
 steam="$build/third-party/cpp-steam-tools"
 test -x "$src/Contents/MacOS/chiaki"
 test -x "$qt/macdeployqt"
 lipo -verify_arch arm64 "$src/Contents/MacOS/chiaki"
+lipo -verify_arch arm64 "$icd/libMoltenVK.dylib"
 codesign --verify --strict "$icd/libMoltenVK.dylib"
 stage="$(mktemp -d "$build/package.XXXXXXXX")"
 printf 'Staging in %s\n' "$stage"
@@ -22,7 +27,9 @@ resources="$contents/Resources"
 ditto "$src" "$app"
 plutil -replace CFBundleIdentifier -string org.streetpea.chiaking "$contents/Info.plist"
 plutil -replace CFBundleName -string chiaki-ng "$contents/Info.plist"
-plutil -replace LSMinimumSystemVersion -string 27.2 "$contents/Info.plist"
+# Homebrew dependencies can require the build host's minor version.
+minimum="$(sw_vers -productVersion | cut -d. -f1,2)"
+plutil -replace LSMinimumSystemVersion -string "$minimum" "$contents/Info.plist"
 plutil -lint "$contents/Info.plist"
 
 # Scan WebEngine imports without leaving generated files in the source tree.

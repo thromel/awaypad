@@ -1,3 +1,12 @@
+# chiaki-ng for Apple Silicon
+
+This is **thromel’s unofficial development fork** of [chiaki-ng](https://github.com/chiaki-ng/chiaki-ng). It adds native Metal video for compatible PS5 streams, frame pacing changes and a way to verify renamed consoles over PSN.
+
+**[Build and test on macOS](docs/macos-native.md)** · [Compare with upstream](https://github.com/chiaki-ng/chiaki-ng/compare/main...thromel:chiaki-ng:main)
+
+The downloads and project links below belong to upstream. Build from source to try the changes in this fork.
+
+---
 
 ![chiaki-ng Logo](gui/res/chiaking-logo.svg)
 
