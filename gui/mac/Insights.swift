@@ -57,10 +57,21 @@ struct FrameReport: View {
             LabeledContent("Native Metal video", value: model.preferences["metalAvailable"] as? Bool != true ? "Unavailable" : model.preferences["nativeMetal"] as? Bool == true ? "Enabled when compatible" : "Off")
             LabeledContent("Frame delivery", value: model.preferences["prediction"] as? Bool == true ? "Predict recurring gaps" : "Immediate")
         }
-        if model.report.isEmpty {
+        #if AWAYPAD_STANDALONE
+        if model.report["underruns"] != nil {
+            Surface {
+                Label("Audio playback", systemImage: "waveform").font(.headline)
+                metric("Buffer underruns", "underruns")
+                metric("Time without samples", "missingMs", " ms")
+                metric("Audio discarded", "skippedMs", " ms")
+                metric("Audio reserve target", "reserve", " ms")
+            }
+        }
+        #endif
+        if model.report["frames"] == nil {
             Surface {
                 Label("No frame history yet", systemImage: "chart.xyaxis.line").font(.headline)
-                Text("Use direct mapping at 60 fps on a PS5 over PSN. Export your timings before reconnecting.")
+                Text("Enable recording before connecting. Export your timings before reconnecting.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         } else {
@@ -70,9 +81,13 @@ struct FrameReport: View {
                 if (model.report["fps"] ?? 0) > 0 {
                     metric("Displayed frame rate", "fps", " fps")
                     metric("Display interval · 95th percentile", "interval", " ms")
+                    #if AWAYPAD_STANDALONE
+                    metric("Decode submission to display · 95th percentile", "display", " ms")
+                    #else
                     metric("Queue entry to display · 95th percentile", "display", " ms")
+                    #endif
                     metric("Long pauses over 50 ms", "gaps")
-                    metric("With a receive wait over 50 ms", "waits")
+                    if model.report["waits"] != nil { metric("With a receive wait over 50 ms", "waits") }
                 }
                 metric("Frames repaired", "repaired")
                 metric("Frames lost", "lost")

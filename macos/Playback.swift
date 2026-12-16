@@ -92,6 +92,7 @@ extension Engine {
                 print("AP ended idle=\(route == "library") intervalP95=\(report["interval"] ?? 0) displayP95=\(report["display"] ?? 0)")
                 fflush(stdout)
             }
+            verify = false
             quit?()
             return
         }
@@ -141,7 +142,7 @@ extension Engine {
             let elapsed = Int(CACurrentMediaTime() - (sampleStart ?? CACurrentMediaTime()))
             if elapsed != lastSample && elapsed % 5 == 0 {
                 lastSample = elapsed
-                let safe = ["height","hevc","frames","presented","errors","gaps","lost","repaired","audioFrames","audible","skipCount"]
+                let safe = ["height","hevc","frames","presented","errors","gaps","lost","repaired","audioFrames","audible","skipCount","missing","trimmed","overflow","underruns","reserve"]
                 print("AP t=\(elapsed) " + safe.map { "\($0)=\(metrics.int($0))" }.joined(separator:" "))
                 fflush(stdout)
             }
@@ -161,8 +162,11 @@ extension Engine {
         if let remote {
             history = remote.records()
             report = [:]
+            let stats = remote.stats()
+            for key in ["underruns","missingMs","skippedMs","queued","reserve"] {
+                report[key] = (stats[key] as? NSNumber)?.doubleValue
+            }
             if !history.isEmpty {
-                let stats = remote.stats()
                 for key in ["frames","presented","gaps","fps","lost","repaired","skipCount"] {
                     report[key] = (stats[key] as? NSNumber)?.doubleValue
                 }

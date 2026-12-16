@@ -17,6 +17,18 @@ struct FrameDetails: View {
                     .disabled(model.preview).keyboardShortcut("r")
             }.padding()
             Divider()
+            #if AWAYPAD_STANDALONE
+            if model.report["underruns"] != nil {
+                GroupBox("Audio playback") {
+                    VStack {
+                        metric("Buffer underruns", "underruns")
+                        metric("Time without samples", "missingMs", " ms")
+                        metric("Audio discarded", "skippedMs", " ms")
+                        metric("Audio reserve target", "reserve", " ms")
+                    }.padding(6)
+                }.padding(.horizontal)
+            }
+            #endif
             if (model.report["frames"] ?? 0) > 0 {
                 Form {
                     Section("Playback") {
@@ -24,13 +36,19 @@ struct FrameDetails: View {
                         metric("Displayed on Metal", "presented")
                         metric("Distinct display rate", "fps", " fps")
                         metric("Intervals over 50 ms", "gaps")
+                        #if !AWAYPAD_STANDALONE
                         metric("With a receive wait over 50 ms", "waits")
+                        #endif
                     }
                     Section {
                         metric("Display interval", "interval", " ms")
+                        #if AWAYPAD_STANDALONE
+                        metric("Decode submission to display", "display", " ms")
+                        #else
                         metric("First video packet to display", "packet", " ms")
                         metric("Queue entry to display", "display", " ms")
                         metric("Submission to GPU completion", "gpu", " ms")
+                        #endif
                     } header: {
                         Text("95th percentile")
                     } footer: {
@@ -39,23 +57,25 @@ struct FrameDetails: View {
                     Section("Frame outcomes") {
                         metric("Lost before decoding", "lost")
                         metric("Repaired", "repaired")
+                        #if !AWAYPAD_STANDALONE
                         metric("Superseded in decoder", "superseded")
                         metric("Discarded by queue", "discarded")
                         metric("Dropped by Metal", "dropped")
-                        metric("Skipped presentations", "skipCount")
                         metric("Repeated timestamps", "repeated")
                         metric("Composited fallback", "fallback")
                         metric("Interrupted", "interrupted")
+                        #endif
+                        metric("Skipped presentations", "skipCount")
                         metric("Failed", "failed")
                     }
                 }.formStyle(.grouped)
             } else {
                 ContentUnavailableView("No frame timings yet", systemImage: "chart.xyaxis.line",
-                    description: Text("Enable frame recording in Settings → Performance before connecting to a PS5 over PSN at 60 fps with direct mapping."))
+                    description: Text("Enable frame recording in Settings → Performance before connecting."))
             }
             Divider()
             HStack {
-                Text(model.notice.isEmpty ? "CSV includes relative times and frame outcomes." : model.notice)
+                Text(model.notice.isEmpty ? "CSV includes relative video timings." : model.notice)
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer()

@@ -112,14 +112,14 @@ final class VideoSurface: NSView {
     var profile: Profile
     var remote, discovery, pairing: APRemote?
     var lan: [Row] = [], psn: [Row] = [], hosts: [Row] = []
-    var revision = 0, setupID = 0
+    var revision = 0, setupID = 0, psnTotal = 0
     var page = "", status = "", state = "", route = "library"
     var target: Row = [:], active: Row = [:]
     var pendingAuto = false, needsLogin = false, connected = false, stopping = false
     var task: Task<Void,Never>?, timeout: Task<Void,Never>?, auth: Task<Void,Never>?
     var tick: Timer?
     var quit: (() -> Void)?
-    let verify = CommandLine.arguments.contains("--verify-session")
+    var verify = CommandLine.arguments.contains("--verify-session")
     var sampleStart: Double?, lastSample = -1
     var history: [[NSNumber]] = []
     var report: [String:Double] = [:]
@@ -187,7 +187,7 @@ final class VideoSurface: NSView {
             item["ps5"] = true
             let matches = ps5.filter { $0.text("server_nickname") == item.text("name") }
             var reg = matches.count == 1 ? matches.first : nil
-            if reg == nil, ps5.count == 1, psn.count == 1 {
+            if reg == nil, ps5.count == 1, psn.count == 1, psnTotal == 1 {
                 let proof = PSN.fingerprint(item.bytes("duid"),ps5[0].bytes("server_mac"))
                 let saved = v.bytes("settings.verified_psn_pair")
                 if saved == proof { reg = ps5[0] }
@@ -221,6 +221,7 @@ final class VideoSurface: NSView {
             do {
                 let data = try await PSN.list(profile)
                 guard !Task.isCancelled else { return }
+                psnTotal = data.int("count")
                 psn = data["devices"] as? [Row] ?? []
                 if verify { print("AP discovery enabled=\(psn.count)"); fflush(stdout) }
                 needsLogin = false
@@ -235,7 +236,7 @@ final class VideoSurface: NSView {
             task = nil
             publish()
             autoConnect()
-            if needsLogin && page.isEmpty { openSetup("signIn") }
+            // Keep the current pairing available. Only the user opens sign-in.
         }
         publish()
     }

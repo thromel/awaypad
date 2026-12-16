@@ -19,6 +19,8 @@ To install the preview, open the disk image, drag **AwayPad** to **Applications*
 
 ## Build the app
 
+For the standalone AppKit and SwiftUI client, use the [native Mac build](macos-swiftui.md). The instructions below cover the classic build and its Vulkan fallback.
+
 Use a native ARM64 shell on an Apple Silicon Mac with Xcode Command Line Tools, Homebrew and Python 3.10 or newer. Clone AwayPad and install its dependencies, including Qt WebEngine for the packaged app.
 
 ```sh
@@ -36,7 +38,7 @@ The build downloads the pinned Khronos MoltenVK v1.4.2 archive, checks its SHA-2
 ### Compile and package
 
 ```sh
-./script/build_and_run.sh --build-only
+./script/build_and_run.sh --classic --build-only
 ```
 
 The script creates a Python environment in `build/local/py`, builds Release with CMake and Ninja, runs CTest and verifies the app bundle. It writes the path to the locally signed `AwayPad.app` to `build/packaged-path`. The executable remains named `chiaki` for compatibility. The app’s minimum macOS version matches the build machine’s major and minor version.

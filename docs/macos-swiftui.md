@@ -1,16 +1,20 @@
-# AwayPad for macOS · SwiftUI development build
+# AwayPad Native for Apple Silicon
 
-This interface is in the development branch. The published 1.10.1 Preview 1 disk image still has the earlier interface.
+This development build uses a macOS application loop and the existing Chiaki C protocol library. SwiftUI and AppKit own the interface. VideoToolbox decodes H.264 or HEVC SDR into Core Video surfaces that Metal can sample directly. Game Controller and AppKit handle input. Core Audio plays decoded Opus samples. The standalone target builds without Qt, SDL, Vulkan, libplacebo or FFmpeg. The published preview remains an earlier build.
 
-## Try it offline
+## Build and try it offline
 
-Follow the [Mac build prerequisites](macos-native.md#build-the-app). From the repository root on an Apple Silicon Mac, run
+Start in the repository root on an Apple Silicon Mac with Xcode Command Line Tools and Homebrew.
 
 ```sh
+git submodule update --init --recursive
+brew install cmake ninja pkgconf python opus openssl@3 protobuf@29 json-c miniupnpc libevent
 ./script/build_and_run.sh --build-only
-app="$(cat build/packaged-path)"
+app="$PWD/build/standalone/AwayPad Native.app"
 open -n "$app" --args --native-preview
 ```
+
+The script runs CTest and signs a local build. It checks the architecture and every linked library, embeds the portable dependencies and sets the minimum macOS version from the binaries. It leaves installed applications in place. The local signature is for development. This package has no Developer ID signature or notarization.
 
 Offline Preview shows a sample console and a subset of the advanced controls. It skips the saved profile, discovery, network session and actual sign-in or pairing. Use sample data only. You can explore Settings, inspect example frame data, and press ⌘O to preview the streaming controls. Edits last only until you quit. Video and controller input need a real session.
 
@@ -36,7 +40,7 @@ For a real connection, quit any earlier copy and open the app normally. It share
 
 **Performance** summarizes the latest compatible session when frame diagnostics are enabled. Display timing covers the Mac side of the video path. Measuring the complete delay from button press to screen requires a separate test.
 
-**Stream controls** sit above the Metal video. The panel updates once a second while visible. When timing is available, the displayed frame rate reflects the most recent two seconds of active playback. Choose More for the earlier stream menu.
+**Stream controls** sit above the Metal video. The display rate counts presentations in a recent sampling interval. Choose Controls to try keyboard, pointer or controller input locally.
 
 To leave the console awake, choose **Stream → Disconnect and Leave Console Awake…** or use Disconnect on the new panel. Closing the game window can put the console into rest mode, depending on your Session settings.
 
@@ -46,10 +50,9 @@ Choose **Stream → Frame Diagnostics…** to inspect the latest timing sample. 
 
 Choose **Library → Advanced Settings** or open **Settings → Advanced**. Search by a setting or category name. Changes stay in the window until you choose **Apply**. **Review** shows only the edited controls, and **Revert** clears those edits. If another window changed a value, reopen the form before saving.
 
-- **PS5 at home**, **PS4 at home** and **PS4 away** have separate stream settings. The remote PS5 profile stays in **Settings → Video**.
-- **Rendering**, **Display** and the processing sections cover decoding, the fallback renderer and libplacebo options. The Metal path uses its own scaling. Restart after changing the fallback renderer.
-- **Audio**, **Network**, **Privacy** and controller sections expose the options supported by the build. Logging controls protect redaction. The app can open the local log folder.
-- **Consoles** manages automatic connection, saved passcodes and hidden consoles. Saving a four-digit passcode keeps leading zeroes. **Bindings** accepts individual keyboard keys. Disconnect before editing these or switching profiles.
+- **PS5 remote**, **PS5 local**, **PS4 remote** and **PS4 local** have separate video settings. The remote PS5 values are also in **Settings → Video**.
+- **Metal** controls scaling, synchronization, frame delivery and diagnostics. **Session**, **Network**, **Input** and **Privacy** contain the settings supported by this engine.
+- **Consoles** manages automatic connection and saved passcodes. Saving a four-digit passcode keeps leading zeroes. **Bindings** accepts individual keyboard keys. Disconnect before editing these or switching profiles.
 - **Presets** exports portable numeric and switch settings as JSON. It excludes sign-in, pairing, device names and privacy settings. The importer stages changes for review. It does not read legacy INI profile backups.
 
 ## Sign-in and pairing
@@ -63,24 +66,26 @@ For an already paired console, connect from the dashboard. There is no need to r
 
 Canceling a session PIN prompt stops the connection without requesting rest mode. Choosing **Verify and Connect** for a renamed PS5 can wake it. Only use this if you recognize the change.
 
+## Audio and frame timing
+
+Open **Stream → Frame Diagnostics** during playback or **Performance** after disconnecting. Audio counters work even when frame recording is disabled. Buffer underruns count occasions when Core Audio ran out of decoded samples. Missing time excludes startup. Discarded time counts ring overflow and resynchronization. These counters cannot measure speaker or Bluetooth latency.
+
+The audio queue starts with a 20 ms target and can raise it to 50 ms after a dropout. It reduces the target by 5 ms per 15 stable seconds. The player makes small playback speed adjustments to drain late bursts, which can shift pitch slightly. Long outages can still be audible. This queue runs independently of the video and input paths.
+
+Enable frame recording before a session to collect relative video times. The app holds up to 4,096 recent presentation records in memory. The CSV contains elapsed arrival time, decode submission to presentation and display interval in microseconds. Timing starts when the assembled frame reaches the decoder. It excludes network travel and controller input.
+
 ## Compatibility and testing
 
-SwiftUI runs in the existing Cocoa window. Qt still owns the application loop and session lifecycle. SwiftUI presents advanced settings, pairing, sign-in, profile switching and console PINs. Qt still runs the PSN requests, the detailed laptop input tester, the earlier More menu and some session prompts. Use the classic interface for legacy full-profile INI transfers, destructive account or console management and specialist controller mapping. Full-profile imports can replace existing settings. The native UI builds by default for ARM64 macOS targets of 14 or later with Ninja or Xcode. Packaged dependencies can require a newer OS. Check the deployment floor in the packaged app.
+Only the cross-platform client has the older Vulkan filters, HDR path, SDL-specific mappings, legacy INI transfers and destructive account or console management tools. Keep your earlier build if you need these features. Existing profile values for those options stay in place. Close the other client before launching. To build the earlier interface, use `./script/build_and_run.sh --classic --build-only`.
 
-To use the earlier interface for a single launch, quit the running app and run the following command. Normal auto-connect behavior applies.
-
-```sh
-open -n --env AWAYPAD_CLASSIC_UI=1 "$app"
-```
-
-To exclude SwiftUI at build time, set the CMake option `-DAWAYPAD_NATIVE_UI=OFF`. For offline regression tests, use
+Run offline checks after compiling.
 
 ```sh
-ctest --test-dir build --output-on-failure
+ctest --test-dir build/standalone --output-on-failure
 ./script/test_macos_dashboard.sh
-./script/test_macos_install.sh "$app"
+./script/test_native_video.sh
 ```
 
-An optional argument to `test_macos_dashboard.sh` names a new directory for seventeen synthetic snapshots. Check both appearances, the compact sidebar, connection and welcome screens, Settings, Controls, Performance, Frame Timings, the stream panel, Advanced Settings, Profiles, sign-in, manual addresses, pairing, PIN requests and rename confirmation.
+The last test uses FFmpeg only to generate synthetic H.264 and HEVC samples. Run it from an unlocked, visible desktop. For hardware decode checks without verifying presentation, pass `--decode-only`. The audio tests use simulated packet bursts and an offline AVAudioEngine mixer. They do not require a console, speaker or microphone.
 
-For a live check, verify the selected remote profile before connecting. Open and dismiss the panel, check that playback continues, and confirm Disconnect. Verify that the dashboard returns, the timing report is available when enabled and the saved profile is unchanged.
+A normal launch uses the saved account and can wake the console. The development flag `--verify-session` also uses real PSN auto-connect, prints aggregate counters and stops after 40 seconds of video, leaving the console awake. Use it only for an intended live test.

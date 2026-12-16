@@ -54,7 +54,7 @@ struct Dashboard: View {
                         .frame(maxWidth: .infinity)
                     }
                 }
-                // An opaque backing is necessary above Qt's Vulkan swapchain.
+                // Keep the library opaque above the video surface.
                 .background(Color(nsColor: .windowBackgroundColor))
             }
         }

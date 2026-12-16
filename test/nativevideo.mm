@@ -8,7 +8,8 @@
 int main(int argc, char **argv)
 {
     @autoreleasepool {
-        if (argc != 3) return 2;
+        const bool decodeOnly = argc == 4 && !strcmp(argv[3],"--decode-only");
+        if (argc != 3 && !decodeOnly) return 2;
         [NSApplication sharedApplication];
         [NSApp finishLaunching];
         NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(80,80,640,360)
@@ -19,7 +20,7 @@ int main(int argc, char **argv)
         layer.device = MTLCreateSystemDefaultDevice();
         layer.frame = window.contentView.bounds;
         [window.contentView.layer addSublayer:layer];
-        [window orderFrontRegardless];
+        if (!decodeOnly) [window orderFrontRegardless];
         for (int codec = 0; codec < 2; codec++) {
             NSData *frame = [NSData dataWithContentsOfFile:[NSString stringWithUTF8String:argv[codec+1]]];
             if (!frame.length) return 2;
@@ -33,8 +34,10 @@ int main(int argc, char **argv)
             NSDictionary *s = video.stats;
             printf("%s: submitted %d, presented %d, decode errors %d\n",codec ? "HEVC" : "H.264",
                 [s[@"frames"] intValue],[s[@"presented"] intValue],[s[@"errors"] intValue]);
-            if (video.records.count < 50 || [s[@"errors"] intValue]) return 4;
+            if ([s[@"height"] intValue] != 1080 || [s[@"frames"] intValue] != 60 || [s[@"errors"] intValue]) return 4;
+            if (!decodeOnly && video.records.count < 50) return 5;
         }
+        if (decodeOnly) puts("Decode-only test. Display presentation was not checked.");
     }
     return 0;
 }

@@ -27,7 +27,7 @@ On an M5 Pro, median 1080p render time dropped from **5.955 ms with Vulkan to 0.
 
 ## Build on a Mac
 
-Install the [build dependencies](https://tanzimhromel.com/awaypad/#build-the-app), then run these commands in a native ARM64 shell.
+The default local build uses SwiftUI, AppKit, VideoToolbox, Metal, Core Audio and Game Controller. Read the [standalone Mac build guide](docs/macos-swiftui.md) for prerequisites and offline tests. The public preview still uses the earlier interface.
 
 ```sh
 git clone --recurse-submodules https://github.com/thromel/awaypad.git
@@ -35,7 +35,7 @@ cd awaypad
 ./script/build_and_run.sh --build-only
 ```
 
-The script runs the tests and produces a locally signed `AwayPad.app`. It writes the app’s location to `build/packaged-path` and leaves installed apps in place. **AwayPad shares your chiaki-ng profile.** Close chiaki-ng before launching. Auto-connect can wake your PS5.
+The script runs tests and stages a locally signed `build/standalone/AwayPad Native.app`. Use `./script/build_and_run.sh --classic --build-only` to build the previous cross-platform version. Both commands leave installed apps in place. **AwayPad shares your chiaki-ng profile.** Close chiaki-ng before launching. Auto-connect can wake your PS5.
 
 To preview the documentation locally, see [Building the documentation](docs/diy/builddocs.md).
 

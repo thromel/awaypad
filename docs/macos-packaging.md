@@ -1,5 +1,7 @@
 # Package AwayPad for Apple Silicon
 
+This page covers the classic preview package. The [standalone Mac client](macos-swiftui.md) has a separate build without Qt or Vulkan.
+
 Build a locally signed ARM64 copy of `AwayPad.app` and an optional disk image. The commands below leave your installed apps in place and keep PSN disconnected. A normal launch uses your existing chiaki-ng profile and may wake your console.
 
 ## Prepare a fresh checkout
@@ -11,7 +13,7 @@ git submodule update --init --recursive
 brew install cmake ninja pkgconf python qt@6 qtwebengine ffmpeg opus openssl@3 \
   nasm protobuf@29 speexdsp libplacebo json-c miniupnpc libevent \
   sdl2-compat sdl3 vulkan-headers vulkan-loader
-./script/build_and_run.sh --build-only
+./script/build_and_run.sh --classic --build-only
 app="$(cat build/packaged-path)"
 ```
 

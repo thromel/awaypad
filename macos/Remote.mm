@@ -9,36 +9,7 @@
 #include <algorithm>
 #include <memory>
 
-// One producer (Opus) and one consumer (Core Audio). Do not allocate or lock
-// in the render callback. Only the reader advances the read cursor.
-struct Sound {
-    static constexpr unsigned capacity = 16384;
-    int16_t pcm[capacity];
-    std::atomic<unsigned> read{0}, write{0};
-    std::atomic<int> volume{128};
-    std::atomic<uint64_t> rendered{0}, signal{0};
-    unsigned channels = 0;
-    void append(const int16_t *p, unsigned frames) {
-        unsigned w = write, n = frames * channels;
-        if (n > capacity || w - read > capacity - n) return;
-        for (unsigned i = 0; i < n; ++i) pcm[(w+i)%capacity] = p[i];
-        write = w+n;
-    }
-    void play(unsigned frames, AudioBufferList *out) {
-        unsigned r = read, w = write;
-        if (w-r > 3840*channels) r = w - 1440*channels;
-        float gain = volume / (128.f * 32768.f);
-        unsigned start = r, audible = 0;
-        for (unsigned f = 0; f < frames; ++f) {
-            for (unsigned i = 0; i < out->mNumberBuffers; ++i)
-                ((float *)out->mBuffers[i].mData)[f] = r == w ? 0 : pcm[(r+i)%capacity] * gain;
-            if (r != w) { if (pcm[r%capacity] && gain > 0) ++audible; r += channels; }
-        }
-        rendered += (r - start)/channels;
-        signal += audible;
-        read = r;
-    }
-};
+#include "AudioSource.h"
 
 static NSString *string(const char *s) { return s ? ([NSString stringWithUTF8String:s] ?: @"") : @""; }
 static NSDictionary *registration(const ChiakiRegisteredHost &h)
@@ -64,7 +35,7 @@ static void publish(APResult target, NSDictionary *data)
     APResult _event;
     APVideo *_video;
     AVAudioEngine *_audio;
-    std::shared_ptr<Sound> _sound;
+    std::shared_ptr<AudioQueue> _sound;
     ChiakiControllerState _input;
     int _touch;
     bool _discovering, _pairing, _running, _connectedMic, _sending;
@@ -82,7 +53,7 @@ static void publish(APResult target, NSDictionary *data)
 {
     if (!(self = [super init])) return nil;
     chiaki_log_init(&_log, 0, nullptr, nullptr);
-    _sound = std::make_shared<Sound>();
+    _sound = std::make_shared<AudioQueue>();
     chiaki_controller_state_set_idle(&_input);
     _touch = -1;
     return self;
@@ -178,18 +149,11 @@ static void publish(APResult target, NSDictionary *data)
     [_audio stop];
     if ((channels != 1 && channels != 2) || !rate) return;
     auto sound = _sound;
-    sound->channels = channels;
+    sound->configure(channels,rate);
     _audio = [AVAudioEngine new];
-    AVAudioFormat *format = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:rate channels:channels];
-    AVAudioSourceNode *node = [[AVAudioSourceNode alloc] initWithFormat:format
-        renderBlock:^OSStatus(BOOL *, const AudioTimeStamp *, AVAudioFrameCount n, AudioBufferList *out) {
-            sound->play(n,out);
-            return noErr;
-        }];
-    [_audio attachNode:node];
-    [_audio connect:node to:_audio.mainMixerNode format:format];
     NSError *err = nil;
-    if (![_audio startAndReturnError:&err]) publish(_event,@{@"audioError":@YES});
+    if (!attachSound(_audio,sound,channels,rate) || ![_audio startAndReturnError:&err])
+        publish(_event,@{@"audioError":@YES});
 }
 - (void)wire
 {
@@ -355,6 +319,14 @@ static void publish(APResult target, NSDictionary *data)
     NSMutableDictionary *s = [[_video stats] mutableCopy];
     s[@"audioFrames"] = @(_sound->rendered.load());
     s[@"audible"] = @(_sound->signal.load());
+    s[@"underruns"] = @(_sound->underruns.load());
+    s[@"missing"] = @(_sound->missing.load());
+    s[@"trimmed"] = @(_sound->trimmed.load());
+    s[@"overflow"] = @(_sound->overflow.load());
+    s[@"queued"] = @(_sound->queued.load());
+    s[@"missingMs"] = @(_sound->milliseconds(_sound->missing.load()));
+    s[@"skippedMs"] = @(_sound->milliseconds(_sound->trimmed.load()+_sound->overflow.load()));
+    s[@"reserve"] = @(_sound->reserve.load());
     return s ?: @{};
 }
 - (NSArray *)records { return [_video records] ?: @[]; }

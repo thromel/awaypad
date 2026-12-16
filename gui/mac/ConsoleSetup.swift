@@ -260,7 +260,10 @@ struct ConsoleSetupView: View {
 
 extension ConsoleSetup {
     static func sample(_ page: String) -> [String: Any] {
-        let fields: [[String: Any]] = [
+        #if AWAYPAD_STANDALONE
+        let previewFields = Profile.options.map { $0.row([:]) }
+        #else
+        let previewFields: [[String: Any]] = [
             ["key": "decoder", "group": "Rendering", "label": "Hardware decoder", "kind": "choice",
              "value": "videotoolbox", "titles": ["Software", "VideoToolbox"], "values": ["", "videotoolbox"]],
             ["key": "rendererBackend", "group": "Rendering", "label": "Fallback renderer", "kind": "choice",
@@ -272,7 +275,8 @@ extension ConsoleSetup {
              "min": 0.0, "max": 10000.0, "step": 10.0, "value": 0],
             ["key": "streamerMode", "group": "Privacy", "label": "Hide identifying details", "kind": "switch", "value": false]
         ]
+        #endif
         return ["page": page, "id": 1, "hasAccount": true, "labels": ["Living Room"], "automatic": 0,
-                "fields": fields, "profile": "", "profiles": ["Travel"], "bindings": [["buttonName": "Cross", "keyName": "Space"]]]
+                "fields": previewFields, "profile": "", "profiles": ["Travel"], "bindings": [["buttonName": "Cross", "keyName": "Space"]]]
     }
 }
