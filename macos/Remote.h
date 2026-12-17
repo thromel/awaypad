@@ -19,6 +19,7 @@ typedef struct {
 - (BOOL)discover:(APResult)result;
 - (void)pair:(NSDictionary<NSString *,id> *)config result:(APResult)result;
 - (void)start:(NSDictionary<NSString *,id> *)config layer:(CAMetalLayer *)layer event:(APResult)event;
+- (void)updateRefreshInterval:(double)seconds;
 - (void)stop:(BOOL)sleep;
 - (void)unlock:(NSString *)code;
 - (void)home;

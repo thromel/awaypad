@@ -36,7 +36,11 @@ public:
                 }
                 if (cost >= best) break;
             }
-            if (cost < best) { best = cost; lag = d; }
+            if (cost < best) {
+                best = cost;
+                lag = d;
+                if (best == 0) break; // Exact match, including silence.
+            }
         }
     }
 

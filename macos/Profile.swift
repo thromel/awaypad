@@ -118,8 +118,9 @@ final class Profile {
         }
         func row(_ v: Row) -> Row {
             var row: Row = ["key":id,"group":group,"label":label,"value":load(v),"kind":toggle ? "switch" : range == nil ? "choice" : "number",
-             "step":1]
-            if let range { row["min"] = range.lowerBound; row["max"] = range.upperBound }
+             "step":1.0]
+            // The settings stepper expects Double bounds, even for integer options.
+            if let range { row["min"] = Double(range.lowerBound); row["max"] = Double(range.upperBound) }
             if !choices.isEmpty { row["values"] = choices; row["titles"] = titles }
             return row
         }
@@ -137,12 +138,13 @@ final class Profile {
             Option("ports","port_guessing_count","Network","Ports to try",75,range:1...500),
             Option("sockets","port_guessing_socket_count","Network","Socket limit",250,range:1...500),
             Option("volume","audio_volume","Session","Volume",128,range:0...128),
+            Option("startFullscreen","native_start_fullscreen","Session","Start streams in full screen",false),
             Option("disconnectAction","disconnect_action","Session","When closing",2,[0,1,2],["Leave awake","Rest mode","Ask"]),
             Option("suspendAction","suspend_action","Session","When sleeping",0,[0,1],["Leave awake","Rest mode"]),
             Option("keyboard","keyboard_enabled","Input","Keyboard enabled",true),
             Option("mouseTouch","mouse_touch_enabled","Input","Drag for touchpad",true),
             Option("hideCursor","hide_cursor","Input","Hide pointer",true),
-            Option("laptopProfile","laptop_profile","Input","Layout",0,[0,1,2],["Original","Keyboard","Keyboard and pointer"]),
+            Option("laptopProfile","laptop_profile","Input","Layout",0,[0,1,2,3],["Original","Keyboard","Keyboard and pointer","Driving"]),
             Option("sensitivity","laptop_sensitivity","Input","Pointer sensitivity (%)",100,range:25...200),
             Option("backgroundController","allow_joystick_background_events","Privacy","Allow background controller input",true),
             Option("startMicUnmuted","start_mic_unmuted","Privacy","Start microphone unmuted",false)]

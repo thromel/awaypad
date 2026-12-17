@@ -8,7 +8,7 @@ struct ControlGuide: View {
     var body: some View {
         let layout = model.preferences["laptopProfile"] as? Int ?? 0
         Surface {
-            Label(layout == 0 ? "Original bindings" : layout == 1 ? "Keyboard" : "Keyboard and pointer",
+            Label(layout == 0 ? "Original bindings" : layout == 1 ? "Keyboard" : layout == 3 ? "Driving" : "Keyboard and pointer",
                   systemImage: "keyboard").font(.headline)
             Text("Test the sticks, triggers and buttons before connecting. Keyboard movement and pointer aiming are experimental. Keep a controller nearby.")
                 .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
@@ -23,7 +23,11 @@ struct ControlGuide: View {
             shortcut("Disconnect and leave console awake", "⇧⌘D")
             shortcut("Laptop controls during play", "⇧⌘L")
             shortcut("Mute or unmute microphone", "⌘M")
-            shortcut("Toggle full screen", "F11")
+            #if AWAYPAD_STANDALONE
+            shortcut("Switch between on foot and driving", "⇧⌘G")
+            shortcut("Show or hide stream statistics", "⇧⌘S")
+            #endif
+            shortcut("Toggle full screen", "⌃⌘F or F11")
         }
         if model.preview {
             Button("Preview stream controls") { model.send("previewHUD") }
@@ -84,7 +88,9 @@ struct FrameReport: View {
                     metric("Displayed frame rate", "fps", " fps")
                     metric("Display interval · 95th percentile", "interval", " ms")
                     #if AWAYPAD_STANDALONE
-                    metric("Decode submission to display · 95th percentile", "display", " ms")
+                    metric("Frame arrival to display · 95th percentile", "display", " ms")
+                    metric("Input gaps over 50 ms", "arrivalGaps")
+                    if (model.report["arrivalGaps"] ?? 0) > 0 { metric("Longest input gap", "maxGapMs", " ms") }
                     #else
                     metric("Queue entry to display · 95th percentile", "display", " ms")
                     #endif

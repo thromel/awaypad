@@ -20,10 +20,15 @@ add_custom_command(OUTPUT "${client}" COMMAND python3 "${CMAKE_CURRENT_SOURCE_DI
 target_sources(AwayPad PRIVATE "${client}")
 if(CHIAKI_ENABLE_TESTS)
     add_test(NAME native-offline COMMAND AwayPad --self-test)
+    add_test(NAME native-play-ui COMMAND AwayPad --test-play-ui)
     add_executable(native-video ../test/nativevideo.mm)
     target_include_directories(native-video PRIVATE .)
     target_compile_options(native-video PRIVATE -fobjc-arc -std=c++17)
     target_link_libraries(native-video PRIVATE AwayPadCore)
+
+    add_executable(native-reorder ../test/reorderreplay.c)
+    target_link_libraries(native-reorder PRIVATE chiaki-lib)
+    add_test(NAME native-reorder COMMAND native-reorder)
 
     add_executable(native-audio ../test/nativeaudio.cpp)
     target_compile_features(native-audio PRIVATE cxx_std_17)

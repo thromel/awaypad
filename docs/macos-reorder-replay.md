@@ -26,12 +26,12 @@ The first three values start at zero. Preserve duplicate arrivals, ties and roll
 
 ## Interpret the results
 
-All six deadlines see the same arrivals. The test runs the production 64-entry reorder queue, timeout logic and frame processor. It creates synthetic 16-byte units in memory, encodes parity when needed and checks reconstructed bytes. It uses exact microsecond timers with expiration winning ties. Live socket wakeups, processor scheduling and decoding can change the outcome.
+All six fixed deadlines and the additional `-repair` policy see the same arrivals. Build 8 uses the 16 ms deadline as an upper bound. It can release a gap earlier if the current frame has enough distinct, compatible units for repair, or if the missing packets are trailing parity for a completed frame. A gap before the first packet of a frame retains the ordinary deadline. The test runs the production 64-entry reorder queue, timeout logic and frame processor. It creates synthetic 16-byte units in memory, encodes parity when needed and checks reconstructed bytes. It uses exact microsecond timers with expiration winning ties. Live socket wakeups, processor scheduling and decoding can change the outcome.
 
 - **ready** counts observed frames that produced complete data. **repaired** is the subset that used forward error correction (FEC). This tests whether the observed unit pattern can be repaired. It cannot establish whether the original stream decoded.
 - **incomplete** counts observed frames without enough accepted units. **edge_incomplete** identifies the subset at the beginning or end, which can reflect capture boundaries. A frame absent from the entire recording has no known unit geometry and falls outside the frame count.
 - **unsupported** counts frames requiring FEC beyond 256 total units or exceeding the frame processor’s slot limit. These are excluded from both ready and incomplete counts.
-- **late_frames** counts frames with at least one distinct unit arriving behind the queue head. A frame can still be repaired. **over_budget** counts complete frames taking more than 16,667 µs from first observed unit to assembly. **evicted** counts queue drops under pressure. **skipped_sequences** counts missing packet positions passed on timeout.
+- **late_frames** counts frames with at least one distinct unit arriving behind the queue head. A frame can still be repaired. **over_budget** counts complete frames taking more than 16,667 µs from first observed unit to assembly. **evicted** counts queue drops under pressure. **skipped_sequences** counts missing packet positions passed on timeout or early release.
 - **blocked_ms** counts wall time with a hole ahead of buffered video. Overlapping waits count once. **waited** counts complete frames delivered after enough distinct units had arrived. **frame_wait_sum_ms** sums those extra delays across frames and can exceed blocked time.
 - **over50** and **max_gap_ms** measure intervals between consecutive assembled frames. These exclude the first frame and omit rendering, display and controller timing.
 
@@ -46,6 +46,9 @@ The reordered case uses those same bursts and delays selected source units by 3,
 | 8 ms | 2 | 2 | 4 | 22.2 ms |
 | 12 ms | 1 | 1 | 2 | 27.1 ms |
 | 16 ms | 1 | 1 | 2 | 31.1 ms |
+| 16 ms with early repair | 5 | 1 | 6 | 28.2 ms |
 | 20 ms | 0 | 0 | 0 | 32.0 ms |
 
-These numbers describe the synthetic reordered case. All four deadlines still produce three long assembly gaps. Compare multiple real captures before changing a live timeout.
+In the synthetic reordered case, early repair cuts cumulative waiting across complete frames from 124.7 ms to 96.6 ms. The longest assembly gap falls from 126.567 ms to 110.767 ms. More units arrive after their frame is repaired, which can affect reported loss. One frame still lacks enough units by the deadline.
+
+The `multi` case drops two separated source units across a packet sequence wrap. The `parity` case drops the final parity packet as the frame number wraps. Early repair eliminates 15.9 ms and 15.7 ms of extra waiting respectively. All four deadlines still produce three long assembly gaps. Compare multiple real captures before changing a live timeout.

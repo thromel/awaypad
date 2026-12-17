@@ -132,3 +132,16 @@ footer span {margin-right: auto;font-weight: 450;color: var(--soft)}
   footer span {order: 4;width: 100%}
 }
 @media (prefers-reduced-motion:no-preference) {html {scroll-behavior:smooth}}
+
+.compare {margin:0 var(--inset);border-top:1px solid var(--rule);padding:4rem 2.5%}
+.choices {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4%;margin-top:2.2rem}
+.choices article {display:flex;flex-direction:column;border-top:2px solid var(--rule);padding-top:1.2rem}
+.choices article:first-child {border-color:var(--mint)}
+.choices span {color:var(--soft);font-size:.78rem;font-weight:650;letter-spacing:.1em;text-transform:uppercase}
+.choices article:first-child span,.choices a {color:var(--mint)}
+.choices h3 {font-size:1.45rem;letter-spacing:-.025em;margin:.3em 0}
+.choices p {margin:0 0 1.2em}
+.choices a {margin-top:auto;align-self:flex-start;text-underline-offset:.25em;text-decoration:underline}
+.choices a:hover {color:white}
+@media(max-width:1000px){.compare {padding:3.5rem 0}.choices h3 {font-size:1.22rem}}
+@media(max-width:760px){.compare {padding:2.7rem 0}.choices {grid-template-columns:1fr;gap:1.8rem;margin-top:1.6rem}.choices p {margin-bottom:.75em}}

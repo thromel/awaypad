@@ -111,7 +111,37 @@ static void replay() {
     printf("Six simulated gaps, %.2f ms covered on stereo tone\n",covered/48.);
 }
 
+// Keep two packets queued so playback runs at exactly 1x. Distinct
+// channels and a non-divisor of the ring size expose split-copy mistakes.
+static void wrap(unsigned channels) {
+    AudioQueue q;
+    q.configure(channels,48000);
+    constexpr unsigned n = 480;
+    int16_t block[2*n];
+    float left[n], right[n];
+    auto value = [](unsigned index, unsigned c) -> int16_t {
+        return int((index*109 + c*12345) % 60000) - 30000;
+    };
+    for (unsigned packet = 0; packet < 150; ++packet) {
+        for (unsigned i = 0; i < n; ++i)
+            for (unsigned c = 0; c < channels; ++c)
+                block[i*channels+c] = value(packet*n+i,c);
+        q.append(block,n);
+        if (!packet) continue;
+        q.play(n,left,channels == 2 ? right : nullptr);
+        if (packet == 1) continue; // Initial fade-in
+        for (unsigned i = 0; i < n; ++i) {
+            unsigned index = (packet-1)*n+i;
+            check(left[i] == value(index,0)/32768.f);
+            if (channels == 2) check(right[i] == value(index,1)/32768.f);
+        }
+    }
+    check(!q.missing && !q.trimmed && !q.overflow);
+}
+
 int main() {
+    wrap(1);
+    wrap(2);
     replay();
     for (unsigned rate : {24000u,48000u}) {
         outage(rate,70,false);

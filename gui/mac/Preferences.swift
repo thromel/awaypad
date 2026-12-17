@@ -143,6 +143,9 @@ struct AwayPadPreferences: View {
         }
 
         Section {
+            #if AWAYPAD_STANDALONE
+            Toggle("Start streams in full screen", isOn: flag("startFullscreen"))
+            #endif
             Picker("When closing the game window", selection: number("disconnectAction")) {
                 Text("Ask every time").tag(2)
                 Text("Leave console on").tag(0)
@@ -164,15 +167,23 @@ struct AwayPadPreferences: View {
             LabeledContent("Layout", value: layoutName)
             Toggle("Use keyboard as controller", isOn: flag("keyboard"))
                 .disabled(value("laptopProfile") != 0)
+            #if AWAYPAD_STANDALONE
+            Toggle(value("laptopProfile") >= 2 ? "Option-drag to use the controller touchpad" : "Drag to use the controller touchpad", isOn: flag("mouseTouch"))
+            #else
             Toggle("Drag to use the controller touchpad", isOn: flag("mouseTouch"))
+            #endif
             Button("Preview and choose layout…") { model.send("laptop") }
                 .disabled(dirty)
         } header: {
             Label("Keyboard and pointer", systemImage: "keyboard")
         } footer: {
+            #if AWAYPAD_STANDALONE
+            Text("During play, ⇧⌘G switches between on foot and driving. Choose Stream → Use Saved Layout to switch back.")
+            #else
             Text(value("laptopProfile") == 0
                  ? "Your saved key bindings stay in place. Keyboard and touchpad switches apply on the next connection."
                  : "Laptop layouts always accept keyboard input. The keyboard switch only affects your original bindings.")
+            #endif
         }
 
         Section {
@@ -208,7 +219,11 @@ struct AwayPadPreferences: View {
         } header: {
             Label("Diagnostics", systemImage: "waveform.path.ecg")
         } footer: {
+            #if AWAYPAD_STANDALONE
+            Text("⇧⌘S toggles statistics for this session. The counters show video gaps over 50 ms and unfilled audio in milliseconds. Recording starts on reconnect.")
+            #else
             Text("Recording keeps recent display timings in memory. Changes apply on reconnect.")
+            #endif
         }
     }
 
@@ -248,6 +263,7 @@ struct AwayPadPreferences: View {
         switch value("laptopProfile") {
         case 1: return "Keyboard"
         case 2: return "Keyboard + pointer camera"
+        case 3: return "Driving"
         default: return "Original bindings"
         }
     }

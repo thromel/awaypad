@@ -45,6 +45,7 @@ extension Engine {
         active = row
         route = "psn"
         status = row.flag("autoPair") ? "Pairing with your console…" : "Establishing Remote Play…"
+        play = PlaySession()
         history = []
         report = [:]
         syncSettings()
@@ -58,6 +59,7 @@ extension Engine {
             fflush(stdout)
             c["diagnostics"] = true
         }
+        c["refreshInterval"] = surface.window?.screen?.minimumRefreshInterval
         session.start(c,layer:surface.video) { [weak self,weak session] event in
             guard let self,let session,self.remote === session else { return }
             self.receive(event,session)
@@ -76,6 +78,8 @@ extension Engine {
             tick?.invalidate()
             tick = nil
             if let activity { ProcessInfo.processInfo.endActivity(activity); self.activity = nil }
+            surface.showOverlay(nil)
+            play = PlaySession()
             input.reset()
             mic.stop()
             timings()
@@ -84,6 +88,7 @@ extension Engine {
             active = [:]
             connected = false
             route = "library"
+            input.configure(profile)
             surface.window?.title = "AwayPad"
             if status != "Connection timed out." && !status.hasPrefix("Pairing ") {
                 status = stopping ? "" : reason
@@ -139,6 +144,8 @@ extension Engine {
     }
     func sample() {
         guard let session = remote,!stopping else { return }
+        // Follow display changes without querying AppKit on the Metal queue.
+        session.updateRefreshInterval(surface.window?.screen?.minimumRefreshInterval ?? 0)
         var metrics = session.stats()
         if route != "stream",metrics.int("presented") > 0 {
             timeout?.cancel()
@@ -147,6 +154,11 @@ extension Engine {
             publish()
             if !telemetry && shell.model.preferences.flag("startMicUnmuted") { toggleMic() }
             if !benchmark { input.begin() }
+            if !telemetry, shell.model.preferences.flag("startFullscreen"),
+               let window = surface.window, window.isKeyWindow, window.attachedSheet == nil,
+               !window.styleMask.contains(.fullScreen) {
+                window.toggleFullScreen(nil)
+            }
         }
         if telemetry && metrics.int("presented") > 0 {
             let now = CACurrentMediaTime()
@@ -155,7 +167,8 @@ extension Engine {
             let elapsed = Int(seconds)
             if elapsed != lastSample && (monitor || benchmark || elapsed % 5 == 0) {
                 lastSample = elapsed
-                let safe = ["height","hevc","frames","presented","errors","gaps","lost","repaired","audioFrames","audible","skipCount","missing","trimmed","overflow","underruns","reserve","queued","arrivalGaps","maxGapUs","concealed","unfilled"]
+                let safe = ["height","hevc","frames","presented","errors","gaps","lost","repaired","audioFrames","audible","skipCount","missing","trimmed","overflow","underruns","reserve","queued","arrivalGaps","maxGapUs","concealed","unfilled",
+                    "decoded","submitted","rejected","awaitingDisplay"]
                 var line = "AP t=\(elapsed) " + safe.map { "\($0)=\(metrics.int($0))" }.joined(separator:" ")
                 if monitor || benchmark {
                     line += " ms=\(Int(seconds*1000))"
@@ -173,11 +186,12 @@ extension Engine {
         metrics["renderer"] = "Metal"
         metrics["muted"] = !mic.enabled
         metrics["fullscreen"] = surface.window?.styleMask.contains(.fullScreen) == true
-        if shell.model.preferences.flag("showStats") {
-            surface.window?.title = String(format:"AwayPad · %.1f fps · %.1f Mbps · %d gaps",
-                metrics["fps"] as? Double ?? 0,metrics["mbps"] as? Double ?? 0,metrics.int("gaps"))
-        }
+        if route == "stream" && !benchmark { updateOverlay(metrics) }
         shell.apply(["metrics":metrics])
+    }
+    func updateOverlay(_ metrics: Row) {
+        surface.showOverlay(play.overlay(metrics, savedStats:shell.model.preferences.flag("showStats"),
+                                         activeLayout:input.layout, now:CACurrentMediaTime()))
     }
     func timings() {
         if let remote {
@@ -188,13 +202,18 @@ extension Engine {
                 report[key] = (stats[key] as? NSNumber)?.doubleValue
             }
             if !history.isEmpty {
-                for key in ["frames","presented","gaps","fps","lost","repaired","skipCount"] {
+                for key in ["frames","presented","gaps","fps","lost","repaired","skipCount",
+                            "arrivalGaps","decoded","submitted","rejected","awaitingDisplay"] {
                     report[key] = (stats[key] as? NSNumber)?.doubleValue
                 }
                 report["failed"] = Double(stats.int("errors"))
-                for (key,i) in [("display",1),("interval",2)] {
-                    let values = history.map { $0[i].doubleValue }.sorted()
-                    report[key] = values[(values.count-1)*95/100]/1000
+                report["maxGapMs"] = Double(stats.int("maxGapUs"))/1000
+                for (key,i) in [("display",1),("interval",2),("decode",3),("prepare",4),("present",5)] {
+                    let values = history.compactMap { row -> Double? in
+                        guard row.indices.contains(i), i != 2 || row[i].intValue > 0 else { return nil }
+                        return row[i].doubleValue
+                    }.sorted()
+                    if !values.isEmpty { report[key] = values[(values.count-1)*95/100]/1000 }
                 }
             }
         }
@@ -220,6 +239,7 @@ extension Engine {
         task?.cancel()
         task = nil
         timeout?.cancel()
+        surface.showOverlay(nil)
         if let remote {
             guard !stopping else { return }
             stopping = true

@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if [[ $# -gt 1 || ( $# == 1 && "$1" != "--decode-only" && "$1" != "--burst" && "$1" != "--steady" ) ]]; then exit 2; fi
+if [[ $# -gt 1 || ( $# == 1 && "$1" != "--decode-only" && "$1" != "--burst" && "$1" != "--steady" && "$1" != "--periodic" ) ]]; then exit 2; fi
 tmp="$(mktemp -d)"
 trap 'rm -f "$tmp"/pattern.{h264,hevc}; rmdir "$tmp"' EXIT
 case "${1:-}" in
+    --periodic) count=3600 ;;
     --steady) count=1200 ;;
     --burst) count=360 ;;
     *) count=1 ;;

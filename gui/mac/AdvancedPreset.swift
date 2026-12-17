@@ -42,9 +42,15 @@ struct AdvancedPreset: FileDocument {
                   let old = option.value as? NSNumber, value.doubleValue.isFinite,
                   (CFGetTypeID(old) == CFBooleanGetTypeID()) == (CFGetTypeID(value) == CFBooleanGetTypeID())
             else { throw Failure.invalid }
+            #if AWAYPAD_STANDALONE
+            guard let native = Profile.options.first(where: { $0.id == key }), native.valid(value) else {
+                throw Failure.invalid
+            }
+            #else
             if let choices = option.data["values"] as? [NSNumber], !choices.contains(value) { throw Failure.invalid }
             if let min = option.data["min"] as? Double, let max = option.data["max"] as? Double,
                !(min...max).contains(value.doubleValue) { throw Failure.invalid }
+            #endif
             if !option.matches(value) { changes[key] = value }
         }
         return changes

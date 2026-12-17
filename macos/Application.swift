@@ -6,6 +6,7 @@ import SwiftUI
 
 final class VideoSurface: NSView {
     let video = CAMetalLayer()
+    var overlay: PlayOverlayHost?
     override var acceptsFirstResponder: Bool { true }
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -38,8 +39,9 @@ final class VideoSurface: NSView {
     var waiting = false
     static func main() {
         let args = CommandLine.arguments
-        if args.contains("--help") { print("AwayPad Native [--native-preview | --self-test | --profile-check | --monitor-session | --benchmark-session]"); return }
+        if args.contains("--help") { print("AwayPad Native [--native-preview | --test-controls | --test-play-ui | --self-test | --profile-check | --monitor-session | --benchmark-session]"); return }
         guard APRemote.initializeCore() else { exit(1) }
+        if args.contains("--test-play-ui") { Tests.playUI(); return }
         if args.contains("--self-test") { Tests.run(); return }
         if args.contains("--profile-check") { Tests.profile(); return }
         let app = NSApplication.shared
@@ -50,7 +52,8 @@ final class VideoSurface: NSView {
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         let args = CommandLine.arguments
-        let preview = args.contains("--native-preview")
+        let tester = args.contains("--test-controls")
+        let preview = args.contains("--native-preview") || tester
         let menu = NSMenu()
         let app = NSMenu(title:"AwayPad")
         let root = NSMenuItem()
@@ -73,6 +76,18 @@ final class VideoSurface: NSView {
         window.delegate = self
         window.center()
         shell = NativeShell(view:surface,owner:nil,action:nil,preview:preview)
+        if tester {
+            // Never boot discovery, PSN, saved profiles or the streaming engine.
+            let test = Engine(shell:shell,surface:surface,profile:Profile(base:"com.thromel.AwayPad.Test."+UUID().uuidString))
+            engine = test
+            shell.nativeAction = nil
+            test.input.sandboxedTest = true
+            test.input.install(test)
+            test.input.layout = 2
+            NSApp.activate(ignoringOtherApps:true)
+            test.input.show()
+            return
+        }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps:true)
         if preview { return }
@@ -129,6 +144,7 @@ final class VideoSurface: NSView {
     var history: [[NSNumber]] = []
     var report: [String:Double] = [:]
     let input = Controls()
+    var play = PlaySession()
     let mic = Microphone()
     var activity: NSObjectProtocol?
     var profileSnapshot: [Data] = []
@@ -253,6 +269,15 @@ final class VideoSurface: NSView {
         case "settingsVisibility": input.settings = a.flag("visible")
         case "hudVisibility": input.hud = a.flag("visible")
         case "fullscreen": surface.window?.toggleFullScreen(nil)
+        case "switchLayout", "savedLayout":
+            guard route == "stream", !stopping, !benchmark, input.canSwitch else { return }
+            input.layout = play.switchLayout(from:input.layout, saved:shell.model.preferences.int("laptopProfile"),
+                                             restore:command == "savedLayout", now:CACurrentMediaTime())
+            updateOverlay(shell.model.metrics)
+        case "toggleStats":
+            guard route == "stream", !stopping, !benchmark else { return }
+            play.toggleStats(saved:shell.model.preferences.flag("showStats"))
+            updateOverlay(shell.model.metrics)
         case "homeButton": remote?.home()
         case "mute": toggleMic()
         case "volume": remote?.volume = Int32(clamping:a.int("value"))
@@ -260,7 +285,7 @@ final class VideoSurface: NSView {
         case "exportTimings":
             timings()
             let lines = history.map { $0.map(\.stringValue).joined(separator:",") }
-            shell.apply(["timingCSV":"arrival_us,decode_to_display_us,interval_us\n"+lines.joined(separator:"\n")+"\n"])
+            shell.apply(["timingCSV":"arrival_us,decode_to_display_us,interval_us,decode_us,prepare_us,present_us\n"+lines.joined(separator:"\n")+"\n"])
         case "connect","wake":
             let i = a.int("index",-1)
             guard hosts.indices.contains(i), revision == a.int("revision"),remote == nil,task == nil else { return }
@@ -276,7 +301,11 @@ final class VideoSurface: NSView {
         case "savePreferences":
             let edits = a.filter { !["profileToken","expected"].contains($0.key) }
             let ok = a.text("profileToken") == profile.token && profile.edit(edits,expected:a["expected"] as? Row ?? [:])
-            if ok { syncSettings() }
+            if ok {
+                if edits["showStats"] != nil { play.appliedStats() }
+                if edits["laptopProfile"] != nil { play.appliedLayout() }
+                syncSettings()
+            }
             publish(ok ? "Settings saved." : "Settings changed. Reopen Settings and try again.")
         case "laptop": input.show()
         default: break
@@ -295,6 +324,7 @@ final class VideoSurface: NSView {
         tick?.invalidate()
         pairing?.stop(false)
         discovery?.stop(false)
+        surface.showOverlay(nil)
         input.shutdown()
         mic.stop()
     }

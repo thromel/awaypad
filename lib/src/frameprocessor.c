@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
-#include <chiaki/frameprocessor.h>
+#include "frameprocessor_internal.h"
 #include <chiaki/fec.h>
 #include <chiaki/video.h>
 
@@ -35,11 +35,6 @@ CHIAKI_EXPORT uint64_t chiaki_stream_stats_bitrate(ChiakiStreamStats *stats, uin
 }
 
 #define UNIT_SLOTS_MAX 512
-
-struct chiaki_frame_unit_t
-{
-	size_t data_size;
-};
 
 CHIAKI_EXPORT void chiaki_frame_processor_init(ChiakiFrameProcessor *frame_processor, ChiakiLog *log)
 {

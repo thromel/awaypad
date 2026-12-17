@@ -26,31 +26,27 @@ vertex Vertex videoVertex(uint vertexID [[vertex_id]], constant float2 &scale [[
 
 constexpr sampler linearSampler(coord::normalized, address::clamp_to_edge, filter::linear);
 
-// Catmull-Rom interpolation. Combine the positive middle two taps with
-// hardware bilinear filtering to sample a 4x4 footprint in nine reads.
+// Catmull-Rom interpolation. Four gathers read the exact 4x4 footprint.
+// Each gather returns bottom-left, bottom-right, top-right, top-left.
 float cubicLuma(texture2d<float> y, float2 uv)
 {
     float2 size = float2(y.get_width(), y.get_height());
-    float2 pos = uv * size;
-    float2 center = floor(pos - 0.5) + 0.5;
-    float2 f = pos - center;
+    float2 pos = uv * size - 0.5;
+    float2 base = floor(pos);
+    float2 f = pos - base;
     float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
     float2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
     float2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
     float2 w3 = f * f * (-0.5 + 0.5 * f);
-    float2 middle = w1 + w2;
-    float2 a = (center - 1.0) / size;
-    float2 b = (center + w2 / middle) / size;
-    float2 c = (center + 2.0) / size;
-    float3 wx = float3(w0.x, middle.x, w3.x);
-    float3 wy = float3(w0.y, middle.y, w3.y);
-    float3 rows;
-    for (int i = 0; i < 3; ++i) {
-        float v = i == 0 ? a.y : (i == 1 ? b.y : c.y);
-        rows[i] = dot(wx, float3(y.sample(linearSampler, float2(a.x, v)).r,
-                                 y.sample(linearSampler, float2(b.x, v)).r,
-                                 y.sample(linearSampler, float2(c.x, v)).r));
-    }
+    float2 anchor = base / size;
+    float4 tl = y.gather(linearSampler, anchor);
+    float4 tr = y.gather(linearSampler, anchor, int2(2, 0));
+    float4 bl = y.gather(linearSampler, anchor, int2(0, 2));
+    float4 br = y.gather(linearSampler, anchor, int2(2, 2));
+    float4 wx = float4(w0.x, w1.x, w2.x, w3.x);
+    float4 wy = float4(w0.y, w1.y, w2.y, w3.y);
+    float4 rows = float4(dot(wx, float4(tl.wz, tr.wz)), dot(wx, float4(tl.xy, tr.xy)),
+                         dot(wx, float4(bl.wz, br.wz)), dot(wx, float4(bl.xy, br.xy)));
     return saturate(dot(rows, wy));
 }
 

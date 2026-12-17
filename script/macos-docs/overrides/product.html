@@ -1,6 +1,6 @@
 {% set repo = config.repo_url %}
-{% set release = repo ~ '/releases/tag/awaypad-1.10.1-preview.2' %}
-{% set dmg = repo ~ '/releases/download/awaypad-1.10.1-preview.2/AwayPad-1.10.1-preview.2-macOS-arm64.dmg' %}
+{% set release = repo ~ '/releases/tag/awaypad-1.10.1-preview.3' %}
+{% set dmg = repo ~ '/releases/download/awaypad-1.10.1-preview.3/AwayPad-1.10.1-preview.3-macOS-arm64.dmg' %}
 {% macro icon(name) %}<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#{{ name }}"/></svg>{% endmacro %}
 {% macro download() %}<a class="download" href="{{ dmg }}">{{ icon('apple') }}Download for Mac</a>{% endmacro %}
 {% macro github() %}<a class="github" href="{{ repo }}" aria-label="AwayPad on GitHub">{{ icon('github') }}<span>GitHub ↗</span></a>{% endmacro %}
@@ -37,7 +37,7 @@
 <header>
   <a class="brand" href="#overview"><img width="60" height="60" src="images/awaypad.svg" alt="">AwayPad</a>
   <nav aria-label="Main">
-    <a href="#overview" aria-current="location">Overview</a>
+    <a href="#compare">Compare</a>
     <a href="#performance">Performance</a>
     <a href="#setup">Setup</a>
     <a href="macos-swiftui.html">Docs ↗</a>
@@ -50,7 +50,7 @@
       <h1>Your PS5.<br><em>Anywhere.</em></h1>
       <p>Play your PS5 remotely on your Mac.<br>Free, open source, and built for Apple Silicon.</p>
       <div class="actions">{{ download() }}<a href="{{ release }}">Release notes ↗</a></div>
-      <small>Preview 2 · macOS 27.2+ · Apple Silicon</small>
+      <small>Preview 3 · Build 8 · macOS 27.2+ · Unnotarized</small>
     </div>
     <img class="art" fetchpriority="high" width="1774" height="887" src="assets/drive.webp" alt="Illustration of a coastal racing game on a MacBook beside a game controller">
   </section>
@@ -60,16 +60,40 @@
     <li>{{ icon('sound') }}Core Audio</li>
     <li>{{ icon('code') }}Open source</li>
   </ul>
+  <section id="compare" class="compare" aria-labelledby="compare-title">
+    <h2 id="compare-title">Which app <em>fits you?</em></h2>
+    <div class="choices">
+      <article>
+        <span>Mac first</span>
+        <h3>AwayPad Native</h3>
+        <p>Set a PS5 bitrate target and check the actual stream with ⇧⌘S. Switch from walking to driving with ⇧⌘G. SwiftUI and Metal power the Mac app.</p>
+        <a href="macos-swiftui.html#new-in-preview-3">Explore Build 8 ↗</a>
+      </article>
+      <article>
+        <span>Official client</span>
+        <h3>PS Remote Play</h3>
+        <p>Prefer Sony’s own setup? Sign in with your PlayStation account, connect a supported controller and choose your PS5 or PS4.</p>
+        <a href="https://www.playstation.com/en-ca/support/games/playstation-remote-play-on-pc-and-mac/">Sony’s Mac guide ↗</a>
+      </article>
+      <article>
+        <span>Cross-platform</span>
+        <h3>chiaki-ng</h3>
+        <p>Play on a Mac, Windows PC or Linux handheld. The open-source project behind AwayPad also supports Apple Silicon Macs back to macOS 15.</p>
+        <a href="https://github.com/chiaki-ng/chiaki-ng/releases/tag/v1.10.1">See chiaki-ng 1.10.1 ↗</a>
+      </article>
+    </div>
+  </section>
   <section id="performance" class="split">
     <div>
-      <h2>Every frame <em>counts.</em></h2>
-      <p>We measured the time from frame assembly to presentation on an M5 Pro.</p>
-      <a class="notes" href="macos-swiftui.html#preview-2-test-notes">Read the test notes ↗</a>
+      <h2>Fewer skipped <em>frames.</em></h2>
+      <p>In two local 1080p60 HEVC tests at 20.15 Mbps on an M5 Pro, the Build 8 candidate displayed 2,398 of 2,400 frames.</p>
+      <p>Simulated network stalls still caused pauses. We compared two AwayPad builds only.</p>
+      <a class="notes" href="macos-swiftui.html#build-8-test-notes">See the timings and tradeoffs ↗</a>
     </div>
     <figure>
-      <figcaption>Median display delay</figcaption>
-      <div><strong>Preview 2</strong><i style="--width:95.49%"></i><b>19.46 ms</b></div>
-      <div>Previous build<i></i><b>20.38 ms</b></div>
+      <figcaption>Skipped frames · steady input · lower is better</figcaption>
+      <div><strong>Build 8</strong><i style="--width:16.667%"></i><b>2</b></div>
+      <div>Build 7<i></i><b>12</b></div>
     </figure>
   </section>
   <section id="setup" class="split">

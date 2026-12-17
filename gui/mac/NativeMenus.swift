@@ -74,6 +74,11 @@ final class NativeMenus: NSObject, NSMenuItemValidation {
         stream.addItem(item("Toggle Full Screen", "fullscreen", "f", [.control, .command]))
         stream.addItem(.separator())
         stream.addItem(item("Keyboard and Trackpad…", "laptop", "l", [.shift, .command]))
+        #if AWAYPAD_STANDALONE
+        stream.addItem(item("Switch Between On Foot and Driving", "switchLayout", "g", [.shift, .command]))
+        stream.addItem(item("Use Saved Layout", "savedLayout"))
+        stream.addItem(item("Toggle Stream Statistics", "toggleStats", "s", [.shift, .command]))
+        #endif
         stream.addItem(item("Frame Diagnostics…", "diagnostics"))
         stream.addItem(.separator())
         stream.addItem(item("Disconnect and Leave Console Awake…", "confirmDisconnect", "d", [.shift, .command]))
@@ -121,6 +126,9 @@ final class NativeMenus: NSObject, NSMenuItemValidation {
         case "settings", "diagnostics", "laptop": return library || stream
         case "toggleMenu", "confirmDisconnect": return stream || (model.preview && library)
         case "homeButton", "mute", "fullscreen": return stream && !model.preview
+        #if AWAYPAD_STANDALONE
+        case "switchLayout", "savedLayout", "toggleStats": return stream && !model.preview
+        #endif
         case "refresh":
             item.title = model.signedIn && !model.needsLogin ? "Refresh PSN Hosts" : "Sign In to PSN…"
             return library && !model.busy
@@ -132,6 +140,7 @@ final class NativeMenus: NSObject, NSMenuItemValidation {
 
     @objc private func performCommand(_ sender: NSMenuItem) {
         guard validateMenuItem(sender), let command = sender.representedObject as? String else { return }
+        if NSApp.currentEvent?.type == .keyDown, NSApp.currentEvent?.isARepeat == true { return }
         if let destination = Destination(rawValue: command) {
             model.selection = destination
         } else if command == "refresh" {

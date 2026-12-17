@@ -55,7 +55,7 @@ static double sample(CVPixelBufferRef image, double u, double v, int plane, int 
 }
 
 // Reference Catmull-Rom directly with all sixteen luma taps. The Metal
-// implementation combines neighboring taps using hardware filtering.
+// shader is tested independently of the texture sampling strategy.
 static double cubic(CVPixelBufferRef image, double u, double v)
 {
     const auto *base = static_cast<const uint8_t *>(CVPixelBufferGetBaseAddressOfPlane(image, 0));
@@ -161,7 +161,7 @@ static void extraCases(MetalVideo &video, id<MTLCommandQueue> queue, AVFrame *fr
     frame->crop_bottom = 0;
 }
 
-static void run(MetalVideo &video, id<MTLCommandQueue> queue, const char *path, bool full)
+static void run(MetalVideo &video, id<MTLCommandQueue> queue, const char *path, bool full, bool retina)
 {
     AVFormatContext *input = nullptr;
     CHECK(avformat_open_input(&input, path, av_find_input_format("hevc"), nullptr) == 0);
@@ -172,7 +172,9 @@ static void run(MetalVideo &video, id<MTLCommandQueue> queue, const char *path, 
             nullptr, [](ChiakiFfmpegDecoder *, void *) {}, nullptr) == CHIAKI_ERR_SUCCESS);
     AVPacket *packet = av_packet_alloc();
     CHECK(packet);
-    id<MTLTexture> out = target(queue.device, width, height);
+    // Exercise the high-quality 16:9 game area on a 3024-pixel-wide display.
+    const int outputWidth = retina ? 3024 : width, outputHeight = retina ? 1701 : height;
+    id<MTLTexture> out = target(queue.device, outputWidth, outputHeight);
     id<MTLCommandBuffer> delayed = nil;
     id<MTLTexture> delayedOut = nil;
     std::vector<double> gpuUs;
@@ -193,6 +195,7 @@ static void run(MetalVideo &video, id<MTLCommandQueue> queue, const char *path, 
             CHECK(image && CVPixelBufferGetPixelFormatType(image) == (full
                   ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange));
             id<MTLCommandBuffer> cmd = [queue commandBuffer];
+            if (retina) f->chroma_location = AVCHROMA_LOC_LEFT;
             CHECK(video.encode(cmd, out, f, 0, 0, true));
             [cmd commit];
             [cmd waitUntilCompleted];
@@ -200,8 +203,8 @@ static void run(MetalVideo &video, id<MTLCommandQueue> queue, const char *path, 
             if (n >= 20)
                 gpuUs.push_back((cmd.GPUEndTime - cmd.GPUStartTime) * 1e6);
             // Read the source only after rendering, outside GPU timing.
-            compare(out, image, full, n, width, height);
-            if (!n)
+            compare(out, image, full, n, outputWidth, outputHeight, retina);
+            if (!n && !retina)
                 extraCases(video, queue, f, full);
             if (full) {
                 delayed = [queue commandBuffer];
@@ -229,6 +232,7 @@ static void run(MetalVideo &video, id<MTLCommandQueue> queue, const char *path, 
     } else {
         std::sort(gpuUs.begin(), gpuUs.end());
         CHECK(gpuUs.front() >= 0 && gpuUs[gpuUs.size()/2] > 0);
+        std::printf("%dx%d output, ", outputWidth, outputHeight);
         std::printf("%d HEVC frames at 1080p60, %.2f Mbps. Offscreen Metal GPU median %.1f us, p95 %.1f us.\n",
                 n, bytes * 8e-6 * 60 / n, gpuUs[gpuUs.size()/2], gpuUs[gpuUs.size()*95/100]);
     }
@@ -243,8 +247,9 @@ int main(int argc, char **argv)
         CHECK(device && queue);
         MetalVideo video(device);
         CHECK(video.valid());
-        run(video, queue, argv[1], false);
-        run(video, queue, argv[2], true);
+        run(video, queue, argv[1], false, false);
+        run(video, queue, argv[1], false, true);
+        run(video, queue, argv[2], true, false);
         std::printf("BT.709/601 video and full range, fit, stretch, zoom, cubic, delayed submission and HDR rejection passed. "
                     "%zu pixels checked, maximum channel error %d/255.\n", pixelsChecked, worstError);
     }

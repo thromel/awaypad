@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <cstring>
 
 // One producer (Opus), one consumer (Core Audio). The producer publishes only
 // complete interleaved frames. The consumer owns the phase and read cursor.
@@ -54,14 +55,32 @@ public:
             overflow += frames;
             return;
         }
-        for (unsigned f = 0; f < frames; ++f)
-            for (unsigned c = 0; c < channels; ++c)
-                pcm[(w+f)&mask][c] = p[f*channels+c];
+        if (!frames) return;
+        if (channels == 2) {
+            // Opus already supplies interleaved stereo. Publish both parts
+            // of a wrapped packet together with the release store below.
+            const unsigned offset = w & mask;
+            const unsigned first = std::min(frames, capacity-offset);
+            std::memcpy(pcm+offset, p, first * sizeof(pcm[0]));
+            if (first < frames)
+                std::memcpy(pcm, p + 2*first, (frames-first) * sizeof(pcm[0]));
+        } else {
+            for (unsigned f = 0; f < frames; ++f) pcm[(w+f)&mask][0] = p[f];
+        }
         write.store(w+frames, std::memory_order_release);
     }
 
     // No heap, locks, syscalls, ARC, or network operations on the audio thread.
     void play(unsigned frames, float *left, float *right) {
+        if (channels == 2) render<2>(frames,left,right);
+        else if (channels == 1) render<1>(frames,left,nullptr);
+    }
+
+private:
+    // Select the channel count once per callback so the inner sample
+    // loops and recovery history writes can be unrolled.
+    template<unsigned count>
+    void render(unsigned frames, float *left, float *right) {
         unsigned r = read.load(std::memory_order_relaxed);
         const unsigned w = write.load(std::memory_order_acquire);
         const unsigned fade = std::max(1u,ms(2));
@@ -102,23 +121,23 @@ public:
         float *outputs[2] = {left,right};
         for (unsigned f = 0; f < frames; ++f) {
             if (playing && w-r < 2) {
-                recovery.begin(rate,channels);
+                recovery.begin(rate,count);
                 ++underruns;
                 playing = false;
                 stable = 0;
             }
             float frame[2] = {};
             if (!playing) {
-                if (started && recovery.fill(frame,channels)) ++filled;
+                if (started && recovery.fill(frame,count)) ++filled;
             } else {
                 envelope = std::min(envelope + 1.f/fade,1.f);
-                for (unsigned c = 0; c < channels; ++c) {
+                for (unsigned c = 0; c < count; ++c) {
                     const float a = sample(r,c), b = sample(r+1,c);
                     frame[c] = (a + float(phase)*(b-a)) * envelope;
                 }
-                recovery.accept(frame,channels);
+                recovery.accept(frame,count);
             }
-            for (unsigned c = 0; c < channels; ++c) {
+            for (unsigned c = 0; c < count; ++c) {
                 float value = frame[c] * gain;
                 if (crossfade) value = previous[c] + (value-previous[c])/crossfade;
                 outputs[c][f] = previous[c] = value;

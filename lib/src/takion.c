@@ -995,12 +995,13 @@ static void takion_av_queues_flush_with_timeout(ChiakiTakion *takion, int64_t no
 
 	uint64_t skipped;
 	TakionAVPacketEntry *entry;
-	while((entry = takion_av_queue_pull(&takion->video_queue, now_us,
-			&takion->video_queue_head_wait_start_us, &skipped)))
+	const ChiakiVideoReceiver *receiver = chiaki_stream_connection_video_receiver(takion);
+	while((entry = takion_av_queue_pull_with_timeout(&takion->video_queue, now_us,
+			&takion->video_queue_head_wait_start_us, &skipped, TAKION_AV_REORDER_TIMEOUT_US, receiver)))
 	{
 		if(skipped)
 		{
-			CHIAKI_LOGD(takion->log, "Takion AV reorder timeout: skipping %llu missing packet(s) before %#llx",
+			CHIAKI_LOGD(takion->log, "Takion AV reorder: skipping %llu missing packet(s) before %#llx",
 				(unsigned long long)skipped, (unsigned long long)entry->packet.packet_index);
 		}
 		takion_dispatch_av(takion, &entry->packet);

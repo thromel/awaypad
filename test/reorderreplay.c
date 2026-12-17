@@ -8,7 +8,7 @@
 #include <string.h>
 
 enum { UNIT_SIZE = 16, MAX_UNITS = 2048 };
-static const int deadlines[] = {0, 4000, 8000, 12000, TAKION_AV_REORDER_TIMEOUT_US, 20000};
+static const int deadlines[] = {0, 4000, 8000, 12000, TAKION_AV_REORDER_TIMEOUT_US, 20000, TAKION_AV_REORDER_TIMEOUT_US};
 enum { POLICIES = sizeof(deadlines) / sizeof(*deadlines) };
 
 typedef struct {
@@ -24,7 +24,7 @@ typedef struct {
 
 typedef struct {
 	ChiakiReorderQueue queue;
-	ChiakiFrameProcessor processor;
+	ChiakiVideoReceiver receiver;
 	ChiakiLog quiet;
 	int64_t clock, wake, timeout, previous, current;
 	int64_t first, last_resolved;
@@ -52,6 +52,40 @@ static void check(bool ok, const char *message)
 	}
 }
 
+// A neighboring frame, a different profile or the wrong parity size must
+// never justify discarding a late source unit.
+static void check_release_guards(void)
+{
+	ChiakiVideoReceiver receiver = {0};
+	ChiakiFrameProcessor *fp = &receiver.frame_processor;
+	ChiakiLog quiet = {0};
+	chiaki_frame_processor_init(fp, &quiet);
+	uint8_t payload[UNIT_SIZE] = {0};
+	ChiakiTakionAVPacket first = { .is_video = true, .units_in_frame_total = 3, .units_in_frame_fec = 1,
+		.data = payload, .data_size = UNIT_SIZE };
+	check(chiaki_frame_processor_alloc_frame(fp, &first) == CHIAKI_ERR_SUCCESS &&
+			chiaki_frame_processor_put_unit(fp, &first) == CHIAKI_ERR_SUCCESS, "guard setup");
+	ChiakiReorderQueue queue;
+	check(chiaki_reorder_queue_init_16(&queue, 6, 1) == CHIAKI_ERR_SUCCESS, "guard queue");
+	TakionAVPacketEntry entry = { .packet = first };
+	entry.packet.unit_index = entry.packet.packet_index = 2;
+	chiaki_reorder_queue_push(&queue, 2, &entry);
+	check(takion_av_can_release(&queue, 1, &receiver), "valid parity ignored");
+	entry.packet.frame_index++;
+	check(!takion_av_can_release(&queue, 1, &receiver), "borrowed parity from another frame");
+	entry.packet.frame_index--;
+	entry.packet.adaptive_stream_index++;
+	check(!takion_av_can_release(&queue, 1, &receiver), "mixed profiles");
+	entry.packet.adaptive_stream_index--;
+	entry.packet.data_size--;
+	check(!takion_av_can_release(&queue, 1, &receiver), "accepted truncated parity");
+	entry.packet.data_size++;
+	entry.packet.unit_index = 0;
+	check(!takion_av_can_release(&queue, 1, &receiver), "counted duplicate source");
+	chiaki_reorder_queue_fini(&queue);
+	chiaki_frame_processor_fini(fp);
+}
+
 static void evicted(uint64_t seq, void *packet, void *user)
 {
 	(void)seq;
@@ -77,12 +111,13 @@ static void deliver(Run *run, Frame *frame, ChiakiTakionAVPacket p)
 			frame->base == (uint16_t)(p.packet_index - p.unit_index), "stale packet metadata");
 	unsigned source = frame->total - frame->fec;
 	bool fresh = run->current != frame->ordinal;
-	ChiakiFrameProcessor *fp = &run->processor;
+	ChiakiFrameProcessor *fp = &run->receiver.frame_processor;
 	run->delivered++;
 	if(fresh)
 	{
 		check(frame->ordinal > run->current, "inconsistent frame and packet order");
 		run->current = frame->ordinal;
+		run->receiver.frame_index_cur = p.frame_index;
 		if(frame->total > 512 || source == 512)
 		{
 			run->unsupported++;
@@ -128,6 +163,7 @@ static void deliver(Run *run, Frame *frame, ChiakiTakionAVPacket p)
 
 	run->repaired += result == CHIAKI_FRAME_PROCESSOR_FLUSH_RESULT_FEC_SUCCESS;
 	run->ready++;
+	run->receiver.frame_index_prev_complete = p.frame_index;
 	resolved(run);
 	int64_t delay = run->clock - frame->available;
 	check(frame->available && delay >= 0, "frame became ready before sufficient arrivals");
@@ -153,7 +189,7 @@ static void drain(Run *run, Frame *frames)
 		int64_t start;
 		uint64_t skipped;
 		TakionAVPacketEntry *entry = takion_av_queue_pull_with_timeout(&run->queue, run->clock,
-				&start, &skipped, run->timeout);
+				&start, &skipped, run->timeout, run->mask == (1u << (POLICIES-1)) ? &run->receiver : NULL);
 		run->skipped += skipped;
 		if(!entry)
 		{
@@ -196,12 +232,13 @@ static void feed(Study *study, Sample s)
 		{
 			Run *run = &study->runs[i];
 			run->first = study->newest;
+			run->receiver.frame_index_cur = -1;
 			run->mask = 1u << i;
 			run->timeout = deadlines[i];
 			check(chiaki_reorder_queue_init_16(&run->queue, 6, base) == CHIAKI_ERR_SUCCESS, "queue allocation");
 			chiaki_reorder_queue_set_drop_strategy(&run->queue, CHIAKI_REORDER_QUEUE_DROP_STRATEGY_BEGIN);
 			chiaki_reorder_queue_set_drop_cb(&run->queue, evicted, run);
-			chiaki_frame_processor_init(&run->processor, &run->quiet);
+			chiaki_frame_processor_init(&run->receiver.frame_processor, &run->quiet);
 		}
 	}
 	int delta = (uint16_t)(s.frame - study->newest);
@@ -244,7 +281,7 @@ static void feed(Study *study, Sample s)
 			continue;
 		}
 		ChiakiTakionAVPacket p = { .packet_index = s.packet, .frame_index = s.frame,
-			.unit_index = s.unit, .units_in_frame_total = s.total, .units_in_frame_fec = s.fec, .is_video = true };
+			.unit_index = s.unit, .units_in_frame_total = s.total, .units_in_frame_fec = s.fec, .is_video = true, .data_size = UNIT_SIZE };
 		if(!q->count && q->begin == s.packet)
 		{
 			q->begin = q->seq_num_add(q->begin, 1);
@@ -302,11 +339,27 @@ static int by_arrival(const void *a, const void *b)
 	return (int)x->packet - y->packet;
 }
 
-enum Scenario { STEADY, BURST, REORDER, BOUNDARY, CSV };
+enum Scenario { STEADY, BURST, REORDER, BOUNDARY, MULTI, PARITY, CSV };
 enum { FRAMES = 1812 };
 
 static void generate(Study *study, enum Scenario scenario)
 {
+	if(scenario == MULTI)
+	{
+		// Lose two non-adjacent sources across the packet sequence wrap.
+		for(unsigned u = 0; u < 6; u++)
+			if(u != 1 && u != 3)
+				feed(study, (Sample){u * 100, (uint16_t)(65533 + u), 0, u, 6, 2});
+		return;
+	}
+	if(scenario == PARITY)
+	{
+		// The final parity unit is lost after the frame is complete.
+		for(unsigned i = 0; i < 10; i++)
+			if(i != 4)
+				feed(study, (Sample){i / 5 * 16667 + i % 5 * 100, i, (uint16_t)(65535 + i / 5), i % 5, 5, 1});
+		return;
+	}
 	if(scenario == BOUNDARY)
 	{
 		// Unit 1 of the first frame arrives first. The queue starts at
@@ -344,7 +397,7 @@ static void generate(Study *study, enum Scenario scenario)
 
 static void replay(enum Scenario scenario, const char *file)
 {
-	static const char *names[] = {"steady", "burst", "reordered", "boundary", "trace"};
+	static const char *names[] = {"steady", "burst", "reordered", "boundary", "multi", "parity", "trace"};
 	Study study = {0};
 	study.frames = calloc(65536, sizeof(*study.frames));
 	check(study.frames != NULL, "frame tracking allocation");
@@ -369,7 +422,18 @@ static void replay(enum Scenario scenario, const char *file)
 		if(scenario == BOUNDARY)
 			check(study.duplicates == 1 && run->ready == 1 && run->repaired == (run->timeout <= 16000) &&
 					run->blocked == (run->timeout < 16000 ? run->timeout : 16000), "boundary or wrap");
-		if(scenario == REORDER)
+		if(i == POLICIES-1)
+		{
+			const Run *baseline = &study.runs[4];
+			if(scenario == MULTI || scenario == PARITY)
+				check(run->ready == study.frames_seen && run->repaired == (scenario == MULTI) &&
+						!run->wait_sum && baseline->wait_sum > 0, "unnecessary frame wait");
+			if(scenario == REORDER)
+				check(run->ready == baseline->ready && incomplete == 1 && run->repaired == 5 &&
+						run->wait_sum < baseline->wait_sum && run->gap_max < baseline->gap_max,
+						"premature skip or missing repair");
+		}
+		if(scenario == REORDER && i < POLICIES-1)
 		{
 			// The next gap's deadline starts on its first successor even
 			// while the previous gap is blocking the queue.
@@ -379,13 +443,13 @@ static void replay(enum Scenario scenario, const char *file)
 			check(run->repaired == expired && incomplete == expired && run->late_frames == 2 * expired &&
 					run->late_packets == 3 * expired && run->gaps == 3, "reordered burst regression");
 		}
-		printf("%s,%lld,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,"
+		printf("%s%s,%lld,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,%zu,"
 				"%.3f,%.3f,%.3f,%zu,%.3f\n",
-				names[scenario], (long long)run->timeout, study.packets, study.duplicates, run->evicted,
+				names[scenario], i == POLICIES-1 ? "-repair" : "", (long long)run->timeout, study.packets, study.duplicates, run->evicted,
 				run->skipped, run->late_packets, study.frames_seen, run->ready, run->repaired, incomplete, edge,
 				run->unsupported, run->late_frames, run->over_budget, run->waited, run->delivered,
 				run->blocked / 1000., run->wait_sum / 1000., run->wait_max / 1000., run->gaps, run->gap_max / 1000.);
-		chiaki_frame_processor_fini(&run->processor);
+		chiaki_frame_processor_fini(&run->receiver.frame_processor);
 		chiaki_reorder_queue_fini(&run->queue);
 	}
 	free(study.frames);
@@ -400,11 +464,12 @@ int main(int argc, char **argv)
 			 "See docs/macos-reorder-replay.md for definitions.");
 		return 0;
 	}
+	check_release_guards();
 	check(argc <= 2, "expected at most one input file");
 	puts("source,deadline_us,packets,duplicates,evicted,skipped_sequences,late_packets,frames,ready,"
 		 "repaired,incomplete,edge_incomplete,unsupported,late_frames,over_budget,waited,delivered,blocked_ms,"
 		 "frame_wait_sum_ms,frame_wait_max_ms,over50,max_gap_ms");
-	for(enum Scenario s = STEADY; s <= (argc == 2 ? CSV : BOUNDARY); s++)
+	for(enum Scenario s = STEADY; s <= (argc == 2 ? CSV : PARITY); s++)
 		replay(s, argv[1]);
 	return 0;
 }

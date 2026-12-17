@@ -102,7 +102,7 @@ def stage(app, out, identity):
     minimum = '.'.join(map(str, max(map(version, sources))))
     info = dict(CFBundleExecutable='AwayPad', CFBundlePackageType='APPL', CFBundleName='AwayPad Native',
                 CFBundleDisplayName='AwayPad Native', CFBundleIdentifier='com.thromel.AwayPad.Native',
-                CFBundleShortVersionString='1.10.1', CFBundleVersion='4', CFBundleIconFile='awaypad.icns',
+                CFBundleShortVersionString='1.10.1', CFBundleVersion='8', CFBundleIconFile='awaypad.icns',
                 LSMinimumSystemVersion=minimum, NSHighResolutionCapable=True, NSPrincipalClass='NSApplication',
                 NSHumanReadableCopyright='AwayPad · Based on Chiaki and chiaki-ng · AGPLv3',
                 NSMicrophoneUsageDescription='Send your microphone audio to your console when you unmute.',

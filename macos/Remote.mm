@@ -2,6 +2,7 @@
 #import "Video.h"
 #import <AVFoundation/AVFoundation.h>
 #include <chiaki/opusdecoder.h>
+#include <chiaki/videoreceiver.h>
 #include <chiaki/opusencoder.h>
 #include <chiaki/discoveryservice.h>
 #include <chiaki/remote/holepunch.h>
@@ -182,7 +183,20 @@ static void publish(APResult target, NSDictionary *data)
             switch (e->type) {
                 case CHIAKI_EVENT_LOGIN_PIN_REQUEST:
                     publish(s->_event,@{@"pin":@YES,@"retry":@(e->login_pin_request.pin_incorrect)}); break;
-                case CHIAKI_EVENT_CONNECTED: publish(s->_event,@{@"connected":@YES}); break;
+                case CHIAKI_EVENT_CONNECTED: {
+                    publish(s->_event,@{@"connected":@YES});
+                    // Stream info is immutable until the session thread joins.
+                    // Start the likely profile while the first packets travel.
+                    const auto *receiver = s->_session.stream_connection.video_receiver;
+                    const auto &requested = s->_session.connect_info.video_profile;
+                    for (size_t i = 0; receiver && i < receiver->profiles_count; ++i) {
+                        const auto &profile = receiver->profiles[i];
+                        if (profile.width != requested.width || profile.height != requested.height) continue;
+                        [s->_video prepareHeader:profile.header length:profile.header_sz];
+                        break;
+                    }
+                    break;
+                }
                 case CHIAKI_EVENT_REGIST: publish(s->_event,@{@"registration":registration(e->host)}); break;
                 case CHIAKI_EVENT_QUIT: s->_reason = string(chiaki_quit_reason_string(e->quit.reason)); break;
                 default: break;
@@ -314,6 +328,7 @@ static void publish(APResult target, NSDictionary *data)
             chiaki_opus_encoder_frame((int16_t *)pcm.bytes,&_encoder);
     }
 }
+- (void)updateRefreshInterval:(double)seconds { [_video updateRefreshInterval:seconds]; }
 - (NSDictionary *)stats
 {
     NSMutableDictionary *s = [[_video stats] mutableCopy];

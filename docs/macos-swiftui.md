@@ -1,10 +1,12 @@
 # AwayPad Native for Apple Silicon
 
-Preview 2 (Build 4) uses a macOS application loop and the existing Chiaki C protocol library. SwiftUI and AppKit own the interface. VideoToolbox decodes H.264 or HEVC SDR into Core Video surfaces that Metal can sample directly. Game Controller and AppKit handle input. Core Audio plays decoded Opus samples. The standalone target builds without Qt, SDL, Vulkan, libplacebo or FFmpeg.
+Preview 3 (Build 8) uses a macOS application loop and the existing Chiaki C protocol library. SwiftUI and AppKit own the interface. VideoToolbox decodes H.264 or HEVC SDR into Core Video surfaces that Metal can sample directly. Game Controller and AppKit handle input. Core Audio plays decoded Opus samples. The standalone target builds without Qt, SDL, Vulkan, libplacebo or FFmpeg.
 
-## Install Preview 2
+<a id="install-preview-2"></a>
 
-[Download AwayPad Native for Apple Silicon](https://github.com/thromel/awaypad/releases/download/awaypad-1.10.1-preview.2/AwayPad-1.10.1-preview.2-macOS-arm64.dmg) · [Release notes and checksums](https://github.com/thromel/awaypad/releases/tag/awaypad-1.10.1-preview.2)
+## Install Preview 3
+
+[Download AwayPad Native for Apple Silicon](https://github.com/thromel/awaypad/releases/download/awaypad-1.10.1-preview.3/AwayPad-1.10.1-preview.3-macOS-arm64.dmg) · [Release notes and checksums](https://github.com/thromel/awaypad/releases/tag/awaypad-1.10.1-preview.3)
 
 Requires macOS 27.2 or later. This tester preview has a local signature and no Apple notarization. macOS may block it. Keep security protections enabled. If needed, follow the source build below.
 
@@ -37,6 +39,8 @@ For a real connection, quit any earlier copy and open the app normally. It share
 | Arrow keys, Return | Choose a console and connect |
 | ⌘, | Open Settings from the dashboard or stream |
 | ⌘O | Show or hide the stream controls |
+| ⌃⌘F | Toggle full screen while playing |
+| ⇧⌘L | Open the keyboard and trackpad tester |
 | ⇧⌘D | Confirm disconnect and leave the PS5 awake for this session |
 | Escape | Dismiss stream controls or cancel a pending connection |
 
@@ -53,6 +57,20 @@ For a real connection, quit any earlier copy and open the app normally. It share
 To leave the console awake, choose **Stream → Disconnect and Leave Console Awake…** or use Disconnect on the new panel. Closing the game window can put the console into rest mode, depending on your Session settings.
 
 Choose **Stream → Frame Diagnostics…** to inspect the latest timing sample. Refresh to take another snapshot. Export freezes a copy before opening the macOS save sheet. The file contains relative frame timings and counters.
+
+## New in Preview 3
+
+Build 8 includes the following changes since Preview 2. The keyboard and pointer layouts are experimental. Try them in the input tester before relying on them in a game.
+
+- **Full screen.** Turn on **Settings → Session → Start streams in full screen**. The foreground window expands when video starts. The option defaults to off.
+- **Switch layouts.** During play, press **⇧⌘G** to switch between Driving and the on-foot keyboard and pointer layout. The brief reminder shows the active keys. Release and press held keys again when switching. Choose **Stream → Use Saved Layout** to return to your profile. The shortcut lasts for one session. **Apply** in the tester saves the selected layout.
+- **On foot.** Use WASD for the left stick and the pointer or IJKL for the right stick. Hold Shift for finer keyboard moves. In either pointer layout, Option-drag sends a controller touch when enabled.
+- **Driving.** W presses R2, S presses L2, and A and D steer. Hold Shift for half strength. The game determines how the triggers behave.
+- **Stream statistics.** Press **⇧⌘S** to show or hide the overlay for this stream. **Settings → Performance** sets the default. The first two numbers show recent displayed fps and measured video Mbps. The film icon counts display intervals over 50 ms since connection. The waveform shows cumulative milliseconds of missing audio left unfilled after recovery. These counters work without recording frame history.
+
+To test controls offline, run `open -n "$app" --args --test-controls` with the local app path above. This starts an isolated tester without signing in, connecting or changing your profile. It cannot confirm how a game responds.
+
+Starting with Build 7, AwayPad uses four Metal texture gathers for high-quality upscaling. This keeps the same 16-sample Catmull-Rom filter. The linear filter still handles native resolution and downscaling. On Apple Silicon the decoder input now scans 16 possible H.264 or HEVC start codes together. Stereo audio uses contiguous copies into the ring buffer and separate mono and stereo render loops. The audio reserve, frame deadlines, bitrate and controller settings are unchanged.
 
 ## Advanced Settings
 
@@ -80,7 +98,7 @@ Open **Stream → Frame Diagnostics** during playback or **Performance** after d
 
 The audio queue starts with a 20 ms target and can raise it to 50 ms after a dropout. It reduces the target by 5 ms per 15 stable seconds. The player makes small playback speed adjustments to drain late bursts, which can shift pitch slightly. When the queue empties, the player repeats a short waveform matched across both channels, fades it out over at most 80 ms and blends back into arriving samples. This can sound different from the original audio. Long outages can still be audible. This queue runs independently of the video and input paths.
 
-Enable frame recording before a session to collect relative video times. The app holds up to 4,096 recent presentation records in memory. The CSV contains elapsed arrival time, decode submission to presentation and display interval in microseconds. Timing starts when the assembled frame reaches the decoder. It excludes network travel and controller input.
+Enable frame recording before a session to collect relative video times. The app holds up to 4,096 recent presentation records in memory. The CSV contains relative frame arrival time, arrival-to-display time and display interval in microseconds. Build 6 also exports decode, preparation and presentation times for each displayed frame. Timing starts when the assembled frame reaches the decoder. It excludes network travel and controller input.
 
 ## Compatibility and testing
 
@@ -90,11 +108,19 @@ Run offline checks after compiling.
 
 ```sh
 ctest --test-dir build/standalone --output-on-failure
-./script/test_macos_dashboard.sh
+AWAYPAD_STANDALONE=1 ./script/test_macos_dashboard.sh
 ./script/test_native_video.sh
 ```
 
 The last test uses FFmpeg only to generate synthetic H.264 and HEVC samples. Run it from an unlocked, visible desktop. For hardware decode checks without verifying presentation, pass `--decode-only`. The audio tests use simulated packet bursts and an offline AVAudioEngine mixer. They do not require a console, speaker or microphone.
+
+For Build 7 and later, use `AWAYPAD_TEST_RETINA=1 ./script/test_native_video.sh --steady` to exercise high-quality scaling on a 3024 × 1964 drawable. The window itself stays small. Repeat with `--burst` for three simulated input gaps. A reported presentation comes from a successful Metal display callback. Frame arrival times start on the Mac, after network transit.
+
+Build 8 can prepare VideoToolbox from the negotiated resolution before video arrives. The selected profile header must match byte for byte. A different profile or a late connection callback falls back to ordinary decoder setup. Compare `AWAYPAD_TEST_HEADER=1 AWAYPAD_TEST_RETINA=1 ./script/test_native_video.sh --steady` against the same command without `AWAYPAD_TEST_HEADER`. The test supplies the header before the timed sequence. It reports setup separately because a real connection can provide less time. A dedicated worker submits frames independently of the window event loop.
+
+For 60 fps streams the renderer checks both arrival spacing and Metal submission spacing against the current display’s minimum refresh interval, capped at 12.5 ms. A catch-up frame requests presentation at its original arrival time, already in the past. This adds no queue, future presentation deadline or change to the user’s VSync choice. See the [packet replay](macos-reorder-replay.md) for the separate network changes.
+
+The optional `./script/test_macos_metal.sh` check requires the classic build dependencies. It times offscreen rendering for both 1920 × 1080 and a 3024 × 1701 game area. The test compares the output with an independent CPU reference. GPU duration excludes the display compositor, controller and network.
 
 A normal launch uses the saved account and can wake the console. The development flag `--verify-session` also uses real PSN auto-connect, prints aggregate counters and stops after 40 seconds of video, leaving the console awake. Use it only for an intended live test.
 
@@ -127,6 +153,22 @@ The image test mounts the disk read-only and compares the signed code, metadata 
 The default package is locally signed. A distribution build needs a Developer ID Application certificate with its private key. Re-stage with `python3 script/bundle_native.py --identity "$DEVELOPER_ID"`. This signs the nested libraries before the app, with hardened runtime and secure timestamps. Repeat the package checks, then sign the new image with `codesign --sign "$DEVELOPER_ID" --timestamp "$image"` and verify it with `codesign --verify --strict "$image"`.
 
 For an authorized release, submit the signed image using `xcrun notarytool submit "$image" --keychain-profile "$NOTARY_PROFILE" --wait`. Only after acceptance, run `xcrun stapler staple "$image"`, `xcrun stapler validate "$image"` and `spctl --assess --type open --context context:primary-signature --verbose "$image"`. Repeat the mounted image test, compute the final checksum and test a downloaded copy on a separate Mac.
+
+## Build 8 test notes
+
+We compared the Build 8 candidate with development Build 7 on an M5 Pro. Both used the same locally generated 1080p60 HEVC clips and a 3024 × 1964 Metal drawable. We reversed the order of the renderers in the second trial. Neither Sony PS Remote Play nor chiaki-ng was part of this test.
+
+| Two runs per renderer | Build 7 | Build 8 candidate |
+| --- | ---: | ---: |
+| Steady video at 20.15 Mbps, frames displayed | 2,388 / 2,400 | 2,398 / 2,400 |
+| Steady video, median local delay by run | 19.13 / 22.31 ms | 17.94 / 18.68 ms |
+| Steady video, p95 local delay by run | 19.89 / 23.04 ms | 26.10 / 19.41 ms |
+| Bursts at 20.17 Mbps, frames displayed | 707 / 720 | 715 / 720 |
+| Bursts, p95 frame interval by run | 25.01 / 25.01 ms | 33.33 / 33.33 ms |
+
+Frame counts include startup. Delay runs from assembled frame arrival to display and excludes the first 500 ms. The test gave Build 8 the stream header before playback, moving 53–78 ms of decoder setup ahead of the timed clip. A PS5 may provide less lead time. The measured average of 59.95 displayed frames per second on steady input still included uneven spacing.
+
+All three simulated 83 ms pauses remained visible in each burst run. After refinements to profile selection and timing diagnostics, the final local burst check displayed 357 of 360 frames with no decode errors. A separate [packet replay](macos-reorder-replay.md) measured 22.5% less cumulative waiting across complete frames. That percentage describes packet reordering alone. No live PS5 test or controller-to-screen latency measurement was performed for Build 8.
 
 ## Preview 2 test notes
 

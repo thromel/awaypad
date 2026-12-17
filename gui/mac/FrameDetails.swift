@@ -35,6 +35,11 @@ struct FrameDetails: View {
                 Form {
                     Section("Playback") {
                         metric("Frames sampled", "frames")
+                        #if AWAYPAD_STANDALONE
+                        metric("Decoded by VideoToolbox", "decoded")
+                        metric("Submitted to Metal", "submitted")
+                        metric("Awaiting display callback", "awaitingDisplay")
+                        #endif
                         metric("Displayed on Metal", "presented")
                         metric("Distinct display rate", "fps", " fps")
                         metric("Intervals over 50 ms", "gaps")
@@ -45,7 +50,10 @@ struct FrameDetails: View {
                     Section {
                         metric("Display interval", "interval", " ms")
                         #if AWAYPAD_STANDALONE
-                        metric("Decode submission to display", "display", " ms")
+                        metric("Frame arrival to display", "display", " ms")
+                        metric("Frame preparation and decode", "decode", " ms")
+                        metric("Scheduling and Metal encoding", "prepare", " ms")
+                        metric("Submission to display", "present", " ms")
                         #else
                         metric("First video packet to display", "packet", " ms")
                         metric("Queue entry to display", "display", " ms")
@@ -57,6 +65,11 @@ struct FrameDetails: View {
                         Text("Times are measured on this Mac. Missing stages appear as a dash.")
                     }
                     Section("Frame outcomes") {
+                        #if AWAYPAD_STANDALONE
+                        metric("Input gaps over 50 ms", "arrivalGaps")
+                        if (model.report["arrivalGaps"] ?? 0) > 0 { metric("Longest input gap", "maxGapMs", " ms") }
+                        metric("Metal callbacks without display", "rejected")
+                        #endif
                         metric("Lost before decoding", "lost")
                         metric("Repaired", "repaired")
                         #if !AWAYPAD_STANDALONE

@@ -10,7 +10,16 @@ struct DashboardTests {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         if let icon = NSImage(contentsOfFile: "gui/awaypad.icns") { NSApp.applicationIconImage = icon }
+        let output = CommandLine.arguments.dropFirst().first.map { URL(fileURLWithPath: $0) }
         try checkExport()
+        #if AWAYPAD_STANDALONE
+        let stats = PlayReadout(["fps":59.95,"mbps":19.75,"gaps":2,"unfilledMs":12.2,"rateReady":true])
+        let overlay = PlayOverlay(stats:stats,layout:3)
+        let badge = PlayOverlayHost(rootView:overlay)
+        precondition(!badge.acceptsFirstResponder && badge.hitTest(.zero) == nil)
+        precondition(badge.fittingSize.width < 500)
+        try render(overlay, .darkAqua, 510, 110, "PlayOverlay", output)
+        #endif
         let model = DashboardModel(preview: false)
         checkMenus(model)
         model.loadPreview()
@@ -66,7 +75,6 @@ struct DashboardTests {
         let preview = DashboardModel(preview: true)
         preview.loadPreview()
         precondition(preview.codec == "HEVC" && preview.bitrate == "20 Mbps")
-        let output = CommandLine.arguments.dropFirst().first.map { URL(fileURLWithPath: $0) }
         try render(Dashboard(model: preview), .aqua, 1000, 680, "Home", output)
         try render(Dashboard(model: preview), .darkAqua, 1000, 680, "Home-Dark", output)
         try render(Dashboard(model: preview), .aqua, 660, 520, "Compact", output)
@@ -90,11 +98,23 @@ struct DashboardTests {
         precondition(roundTrip.isEmpty)
         let invalid = Data(#"{"awayPadPreset":1,"values":{"psnAccountId":1}}"#.utf8)
         precondition((try? AdvancedPreset.changes(invalid, options: options)) == nil)
+        #if AWAYPAD_STANDALONE
+        let bitrate = options.first { $0.id == "bitrate" }!
+        precondition(bitrate.data["max"] as? Double == 100000 && bitrate.data["min"] as? Double == 0)
+        for bad in [999999.0, -1, 1500, 2000.5] {
+            let invalid = try JSONSerialization.data(withJSONObject:["awayPadPreset":1, "values":["bitrate":bad]])
+            precondition((try? AdvancedPreset.changes(invalid, options: options)) == nil)
+        }
+        let changed = Data(#"{"awayPadPreset":1,"values":{"vsync":true}}"#.utf8)
+        let review = try AdvancedPreset.changes(changed, options: options)
+        precondition(review.count == 1 && review["vsync"] as? Bool == true)
+        #else
         let outOfRange = Data(#"{"awayPadPreset":1,"values":{"displayTargetPeak":999999}}"#.utf8)
         precondition((try? AdvancedPreset.changes(outOfRange, options: options)) == nil)
         let changed = Data(#"{"awayPadPreset":1,"values":{"vSyncEnabled":false}}"#.utf8)
         let review = try AdvancedPreset.changes(changed, options: options)
         precondition(review.count == 1 && review["vSyncEnabled"] as? Bool == false)
+        #endif
         let form = ConsoleSetup(ConsoleSetup.sample("signIn"), preview: true)
         form.dispatch = { _ in preconditionFailure("Offline setup must never contact the backend") }
         form.submit("browser")
@@ -120,7 +140,7 @@ struct DashboardTests {
                 try render(ConsoleSetupView(setup: fixture), .aqua, 565, 540, page, output)
             }
         }
-        print("Native dashboard actions, setup isolation, stale rows and seventeen offline layouts passed.")
+        print("Native dashboard actions, setup isolation, stale rows and offline layouts passed.")
     }
 
     @MainActor
@@ -146,6 +166,13 @@ struct DashboardTests {
         precondition(disconnect.keyEquivalent == "d")
         precondition(disconnect.keyEquivalentModifierMask == [.command, .shift])
         precondition(!menus.validateMenuItem(disconnect))
+        #if AWAYPAD_STANDALONE
+        for (command, key) in [("switchLayout","g"),("toggleStats","s")] {
+            let shortcut = stream.items.first { $0.representedObject as? String == command }!
+            precondition(shortcut.keyEquivalent == key && shortcut.keyEquivalentModifierMask == [.shift,.command])
+            precondition(!menus.validateMenuItem(shortcut))
+        }
+        #endif
         menus.uninstall()
         precondition(bar.items == [root] && app.items == [quit])
     }

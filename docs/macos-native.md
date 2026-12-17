@@ -1,6 +1,6 @@
 # Classic AwayPad for Mac
 
-Looking for **Preview 2**? [Install the native app](macos-swiftui.md#install-preview-2) or [download the latest tester preview](https://github.com/thromel/awaypad/releases/tag/awaypad-1.10.1-preview.2).
+Looking for **Preview 3**? [Install the native app](macos-swiftui.md#install-preview-3) or [download the latest tester preview](https://github.com/thromel/awaypad/releases/tag/awaypad-1.10.1-preview.3).
 
 This page covers the earlier Qt client and its historical Metal and Vulkan measurements. Both versions share your settings and console registrations.
 
