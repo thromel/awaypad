@@ -321,6 +321,10 @@ static void publish(APResult target, NSDictionary *data)
     s[@"audible"] = @(_sound->signal.load());
     s[@"underruns"] = @(_sound->underruns.load());
     s[@"missing"] = @(_sound->missing.load());
+    s[@"concealed"] = @(_sound->concealed.load());
+    s[@"unfilled"] = @(_sound->unfilled.load());
+    s[@"concealedMs"] = @(_sound->milliseconds(_sound->concealed.load()));
+    s[@"unfilledMs"] = @(_sound->milliseconds(_sound->unfilled.load()));
     s[@"trimmed"] = @(_sound->trimmed.load());
     s[@"overflow"] = @(_sound->overflow.load());
     s[@"queued"] = @(_sound->queued.load());

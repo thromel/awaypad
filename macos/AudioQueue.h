@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 #pragma once
+#include "AudioRecovery.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
@@ -19,6 +20,7 @@ class AudioQueue {
     double phase = 0, speed = 1;
     float envelope = 0, previous[2] = {};
     unsigned crossfade = 0;
+    AudioRecovery recovery;
 
     unsigned ms(unsigned value) const { return rate * value / 1000; }
     float sample(unsigned index, unsigned c) const { return pcm[index & mask][c] / 32768.f; }
@@ -26,10 +28,12 @@ class AudioQueue {
 public:
     std::atomic<int> volume{128};
     std::atomic<uint64_t> rendered{0}, signal{0}, underruns{0}, missing{0}, trimmed{0}, overflow{0};
+    std::atomic<uint64_t> concealed{0}, unfilled{0};
     std::atomic<unsigned> queued{0}, reserve{0};
 
     // Called before attaching the audio source, never while rendering.
     void configure(unsigned count, unsigned frequency) {
+        recovery.reset();
         channels = count;
         rate = frequency;
         sampleRate = rate;
@@ -74,9 +78,11 @@ public:
             // Grow only after actual starvation. A late burst is kept intact,
             // so its depth also tells us how much protection was missing.
             if (started) target = std::min(ms(50),target + std::max(ms(10),drought));
+            if (started) recovery.resume();
             drought = 0;
             playing = started = true;
-            phase = envelope = 0;
+            phase = 0;
+            envelope = recovery.blending() ? 1.f : 0.f;
             speed = 1;
         }
         if (playing) {
@@ -92,30 +98,33 @@ public:
                 if (target > ms(20)) target = std::max(ms(20),target-ms(5));
             }
         }
-        unsigned played = 0, audible = 0;
+        unsigned played = 0, audible = 0, filled = 0;
         float *outputs[2] = {left,right};
         for (unsigned f = 0; f < frames; ++f) {
             if (playing && w-r < 2) {
+                recovery.begin(rate,channels);
                 ++underruns;
                 playing = false;
                 stable = 0;
             }
+            float frame[2] = {};
             if (!playing) {
-                left[f] = 0;
-                if (right) right[f] = 0;
-                continue;
+                if (started && recovery.fill(frame,channels)) ++filled;
+            } else {
+                envelope = std::min(envelope + 1.f/fade,1.f);
+                for (unsigned c = 0; c < channels; ++c) {
+                    const float a = sample(r,c), b = sample(r+1,c);
+                    frame[c] = (a + float(phase)*(b-a)) * envelope;
+                }
+                recovery.accept(frame,channels);
             }
-            // Ramp down before the last sample, including across callbacks.
-            const unsigned remaining = w-r;
-            const bool starving = remaining <= fade+2;
-            envelope = std::clamp(envelope + (starving ? -1.f : 1.f)/fade,0.f,1.f);
             for (unsigned c = 0; c < channels; ++c) {
-                const float a = sample(r,c), b = sample(r+1,c);
-                float value = (a + float(phase)*(b-a)) * gain * envelope;
+                float value = frame[c] * gain;
                 if (crossfade) value = previous[c] + (value-previous[c])/crossfade;
                 outputs[c][f] = previous[c] = value;
             }
             if (crossfade) --crossfade;
+            if (!playing) continue;
             if (left[f] != 0) ++audible;
             ++played;
             phase += speed;
@@ -125,6 +134,8 @@ public:
         }
         if (started) {
             missing += frames-played;
+            concealed += filled;
+            unfilled += frames-played-filled;
             drought = std::min(ms(50),drought+frames-played);
         }
         rendered += played;

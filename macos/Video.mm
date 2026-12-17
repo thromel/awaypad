@@ -54,6 +54,9 @@ bool unpack(const uint8_t *p, size_t size, bool hevc, Bytes (&params)[3], Bytes 
     std::atomic<bool> _finished;
     std::atomic<uint64_t> _bytes;
     std::atomic<int> _height;
+    int64_t _lastArrival; // decoder input thread
+    int64_t _lastSubmitted; // serial presentation queue
+    std::atomic<int64_t> _arrivalGaps, _maxGapUs;
     double _previous, _start;
     int _lastCount;
     uint64_t _lastBytes;
@@ -123,7 +126,10 @@ bool unpack(const uint8_t *p, size_t size, bool hevc, Bytes (&params)[3], Bytes 
     int64_t delay = std::max<int64_t>(0, due - int64_t(CACurrentMediaTime() * 1e6));
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay * 1000), _queue, ^{
         @autoreleasepool {
-            id<CAMetalDrawable> drawable = self->_finished ? nil : [self->_layer nextDrawable];
+            // An old scheduled frame may be overtaken when a predicted
+            // gap ends. Never present it over a newer frame.
+            bool stale = arrival <= self->_lastSubmitted;
+            id<CAMetalDrawable> drawable = self->_finished || stale ? nil : [self->_layer nextDrawable];
             id<MTLCommandBuffer> command = [self->_commands commandBuffer];
             CFTypeRef matrix = CVBufferCopyAttachment(pixel, kCVImageBufferYCbCrMatrixKey, nullptr);
             bool hd = matrix ? !CFEqual(matrix, kCVImageBufferYCbCrMatrix_ITU_R_601_4) : CVPixelBufferGetHeight(pixel) >= 720;
@@ -144,7 +150,14 @@ bool unpack(const uint8_t *p, size_t size, bool hevc, Bytes (&params)[3], Bytes 
                             @(now - arrival), @(last ? now-last : 0)]];
                     }
                 }];
-                [command presentDrawable:drawable];
+                // During a burst, request the earliest available presentation
+                // for the late frame. The requested host time has already
+                // passed, so this never introduces a new future deadline.
+                if (self->_fps == 60 && arrival - self->_lastSubmitted < 8333)
+                    [command presentDrawable:drawable atTime:arrival * 1e-6];
+                else
+                    [command presentDrawable:drawable];
+                self->_lastSubmitted = arrival;
                 [command commit];
             } else ++self->_skipped;
             CVPixelBufferRelease(pixel);
@@ -159,6 +172,11 @@ bool unpack(const uint8_t *p, size_t size, bool hevc, Bytes (&params)[3], Bytes 
     if (!unpack(bytes, size, _hevc, _params, frame)) return false;
     if (frame.empty()) { [self resetDecoder]; return true; }
     if (!_decoder && ![self configure]) { ++_errors; return false; }
+    if (_lastArrival && arrival - _lastArrival > 50000) {
+        ++_arrivalGaps;
+        _maxGapUs = std::max(_maxGapUs.load(), arrival - _lastArrival);
+    }
+    _lastArrival = arrival;
     int64_t due = _predict ? _gap.deadline(arrival) : arrival;
     _bytes += size;
     _lost += std::max(0, lost);
@@ -195,6 +213,7 @@ bool unpack(const uint8_t *p, size_t size, bool hevc, Bytes (&params)[3], Bytes 
     }
     return @{@"height":@(_height.load()),@"hevc":@(_hevc),@"frames":@(_received.load()), @"presented":@(shown), @"errors":@(_errors.load()),
         @"fps":@(_rate), @"mbps":@(_bitrate), @"gaps":@(_gaps.load()), @"display":@(_latencyUs / 1000.0),
+        @"arrivalGaps":@(_arrivalGaps.load()), @"maxGapUs":@(_maxGapUs.load()),
         @"repaired":@(_repaired.load()), @"lost":@(_lost.load()), @"skipCount":@(_skipped.load())};
 }
 - (NSArray *)records { @synchronized (_history) { return [_history copy] ?: @[]; } }

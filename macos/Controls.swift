@@ -117,7 +117,7 @@ import SwiftUI
     func sample() {
         guard let engine else { return }
         let testing = panel?.isKeyWindow == true
-        let playing = engine.route == "stream" && !engine.stopping
+        let playing = engine.route == "stream" && !engine.stopping && !engine.benchmark
         let foreground = engine.surface.window?.isKeyWindow == true
         let allow = playing && !settings && !hud && panel == nil && engine.surface.window?.attachedSheet == nil
         let hide = allow && foreground && config.flag("hideCursor")

@@ -38,7 +38,7 @@ final class VideoSurface: NSView {
     var waiting = false
     static func main() {
         let args = CommandLine.arguments
-        if args.contains("--help") { print("AwayPad Native [--native-preview | --self-test | --profile-check | --monitor-session]"); return }
+        if args.contains("--help") { print("AwayPad Native [--native-preview | --self-test | --profile-check | --monitor-session | --benchmark-session]"); return }
         guard APRemote.initializeCore() else { exit(1) }
         if args.contains("--self-test") { Tests.run(); return }
         if args.contains("--profile-check") { Tests.profile(); return }
@@ -121,7 +121,9 @@ final class VideoSurface: NSView {
     var quit: (() -> Void)?
     // Monitoring is a normal, user-ended session, even if both flags were supplied.
     let monitor = CommandLine.arguments.contains("--monitor-session")
-    var verify = CommandLine.arguments.contains("--verify-session") && !CommandLine.arguments.contains("--monitor-session")
+    let benchmark = CommandLine.arguments.contains("--benchmark-session") && !CommandLine.arguments.contains("--monitor-session")
+    var verify = !CommandLine.arguments.contains("--monitor-session") &&
+        (CommandLine.arguments.contains("--verify-session") || CommandLine.arguments.contains("--benchmark-session"))
     var telemetry: Bool { verify || monitor }
     var sampleStart: Double?, lastSample = -1
     var history: [[NSNumber]] = []

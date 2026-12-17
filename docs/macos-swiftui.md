@@ -70,7 +70,7 @@ Canceling a session PIN prompt stops the connection without requesting rest mode
 
 Open **Stream → Frame Diagnostics** during playback or **Performance** after disconnecting. Audio counters work even when frame recording is disabled. Buffer underruns count occasions when Core Audio ran out of decoded samples. Missing time excludes startup. Discarded time counts ring overflow and resynchronization. These counters cannot measure speaker or Bluetooth latency.
 
-The audio queue starts with a 20 ms target and can raise it to 50 ms after a dropout. It reduces the target by 5 ms per 15 stable seconds. The player makes small playback speed adjustments to drain late bursts, which can shift pitch slightly. Long outages can still be audible. This queue runs independently of the video and input paths.
+The audio queue starts with a 20 ms target and can raise it to 50 ms after a dropout. It reduces the target by 5 ms per 15 stable seconds. The player makes small playback speed adjustments to drain late bursts, which can shift pitch slightly. When the queue empties, the player repeats a short waveform matched across both channels, fades it out over at most 80 ms and blends back into arriving samples. This can sound different from the original audio. Long outages can still be audible. This queue runs independently of the video and input paths.
 
 Enable frame recording before a session to collect relative video times. The app holds up to 4,096 recent presentation records in memory. The CSV contains elapsed arrival time, decode submission to presentation and display interval in microseconds. Timing starts when the assembled frame reaches the decoder. It excludes network travel and controller input.
 
@@ -93,3 +93,29 @@ A normal launch uses the saved account and can wake the console. The development
 For a live session that stays connected, launch the development build with `--monitor-session`. This selects PSN for auto-connect and starts with the microphone muted. It overrides the timed verification flag. While streaming, the app prints aggregate frame and audio counters once a second to standard output. The normal disconnect controls remain available.
 
 Compare successive samples using the elapsed `ms` field. `presented` counts successful display callbacks and `skipCount` includes frames that macOS does not present when the window is covered. `gaps` counts display intervals over 50 ms. `lost` and `repaired` are receiver counters. The audio totals `missingMsMilli` and `skippedMsMilli` are in thousandths of a millisecond. `mbpsMilli` is measured video throughput in thousandths of a megabit per second. Console silence can produce zero nonzero samples even while audio buffers are full.
+
+## Measure a candidate
+
+Use `./script/test_native_video.sh --steady` for 1,200 synthetic HEVC submissions at 60 Hz or `--burst` for 360 frames with three simulated arrival stalls. Keep the desktop unlocked and the test window visible. The timed fixtures use moving 1080p HEVC video encoded with a 20 Mbps target. They report measured encoded bitrate and exercise hardware decoding and presentation locally. They do not measure PSN throughput. Compare multiple runs because refresh phase affects presentation.
+
+For an intentional live test, `--benchmark-session` uses the saved remote profile, disables gameplay input, samples once per second and disconnects without rest mode after 65 seconds of playback. The app then quits. Do not combine it with `--monitor-session`, which takes precedence. `arrivalGaps` counts input intervals longer than 50 ms and `maxGapUs` reports the largest such gap. `missing` counts absent source frames, including those covered by the audio recovery algorithm. `concealed` and `unfilled` split that total into synthesized output and remaining silence. A silent game can still send valid audio frames.
+
+## Package the native application
+
+Run these checks from the repository root after building. Choose a new image name each time. Use an earlier trusted native app for the temporary upgrade test.
+
+```sh
+app="$PWD/build/standalone/AwayPad Native.app"
+image="$PWD/build/AwayPad-Native-local.dmg"
+./script/package_macos_dmg.sh "$app" "$image"
+./script/test_macos_dmg.sh "$image" "$app"
+./script/test_native_install.sh "$app" "$HOME/Applications/AwayPad Native.app"
+```
+
+The image test mounts the disk read-only and compares the signed code, metadata and resource seals. The install test runs the identical local bundle's offline checks in a temporary location and replaces and restores an older copy there. For upgrades from AwayPad.app, install AwayPad Native.app alongside it and keep the old app closed. Both clients read the same preferences.
+
+### Distribution signing
+
+The default package is locally signed. A distribution build needs a Developer ID Application certificate with its private key. Re-stage with `python3 script/bundle_native.py --identity "$DEVELOPER_ID"`. This signs the nested libraries before the app, with hardened runtime and secure timestamps. Repeat the package checks, then sign the new image with `codesign --sign "$DEVELOPER_ID" --timestamp "$image"` and verify it with `codesign --verify --strict "$image"`.
+
+For an authorized release, submit the signed image using `xcrun notarytool submit "$image" --keychain-profile "$NOTARY_PROFILE" --wait`. Only after acceptance, run `xcrun stapler staple "$image"`, `xcrun stapler validate "$image"` and `spctl --assess --type open --context context:primary-signature --verbose "$image"`. Repeat the mounted image test, compute the final checksum and test a downloaded copy on a separate Mac.

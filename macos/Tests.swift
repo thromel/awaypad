@@ -32,6 +32,17 @@ import Foundation
         let other = Profile(base:base)
         precondition(other.name == "Travel" && other.registrations.isEmpty && !profile.save(["wrong":true]))
         precondition(other.switchTo("",create:false) && profile.registrations.count == 1)
+        // Re-open the shared domain exactly as an upgrade would. A prior
+        // client can leave unrelated settings alongside the pairing.
+        precondition(profile.save(["settings.auto_connect_mac":mac, "settings.legacy_test":"kept",
+                                   "settings.bitrate_remote_ps5":20000]))
+        let upgraded = Profile(base:base)
+        precondition(upgraded.registrations.first?.bytes("rp_key") == row.bytes("rp_key"))
+        precondition(upgraded.registrations.first?.bytes("rp_regist_key") == row.bytes("rp_regist_key"))
+        precondition(upgraded.values.bytes("settings.auto_connect_mac") == mac)
+        precondition(upgraded.preferences.int("bitrate") == 20000 && !upgraded.preferences.flag("keyboard"))
+        precondition(upgraded.values.text("settings.psn_refresh_token") == "sample")
+        precondition(upgraded.values.text("settings.legacy_test") == "kept")
         let url = PSNClient.REDIRECT_PAGE+"?code=example&state=one"
         precondition(PSN.callback(url,state:"one") == "example" && PSN.callback(url,state:"two") == nil)
         precondition(PSN.callback(url+"&code=extra",state:"one") == nil)

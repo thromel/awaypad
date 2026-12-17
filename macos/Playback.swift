@@ -92,7 +92,16 @@ extension Engine {
             publish()
             if telemetry {
                 print("AP ended idle=\(route == "library") intervalP95=\(report["interval"] ?? 0) displayP95=\(report["display"] ?? 0)")
+                if benchmark {
+                    let delays = history.dropFirst(60).map { $0[1].intValue }.sorted()
+                    if !delays.isEmpty {
+                        print("AP latency medianUs=\(delays[(delays.count-1)/2]) tailUs=\(delays[(delays.count-1)*95/100])")
+                    }
+                }
                 fflush(stdout)
+            }
+            if benchmark {
+                DispatchQueue.main.async { NSApp.terminate(nil) }
             }
             verify = false
             quit?()
@@ -137,18 +146,18 @@ extension Engine {
             status = ""
             publish()
             if !telemetry && shell.model.preferences.flag("startMicUnmuted") { toggleMic() }
-            input.begin()
+            if !benchmark { input.begin() }
         }
         if telemetry && metrics.int("presented") > 0 {
             let now = CACurrentMediaTime()
             if sampleStart == nil { sampleStart = now }
             let seconds = now - (sampleStart ?? now)
             let elapsed = Int(seconds)
-            if elapsed != lastSample && (monitor || elapsed % 5 == 0) {
+            if elapsed != lastSample && (monitor || benchmark || elapsed % 5 == 0) {
                 lastSample = elapsed
-                let safe = ["height","hevc","frames","presented","errors","gaps","lost","repaired","audioFrames","audible","skipCount","missing","trimmed","overflow","underruns","reserve","queued"]
+                let safe = ["height","hevc","frames","presented","errors","gaps","lost","repaired","audioFrames","audible","skipCount","missing","trimmed","overflow","underruns","reserve","queued","arrivalGaps","maxGapUs","concealed","unfilled"]
                 var line = "AP t=\(elapsed) " + safe.map { "\($0)=\(metrics.int($0))" }.joined(separator:" ")
-                if monitor {
+                if monitor || benchmark {
                     line += " ms=\(Int(seconds*1000))"
                     for key in ["missingMs","skippedMs","mbps"] {
                         let n = (metrics[key] as? NSNumber)?.doubleValue ?? 0
@@ -158,7 +167,7 @@ extension Engine {
                 print(line)
                 fflush(stdout)
             }
-            if verify && elapsed >= 40 { stop(sleep:false); return }
+            if verify && elapsed >= (benchmark ? 65 : 40) { stop(sleep:false); return }
         }
         metrics["volume"] = session.volume
         metrics["renderer"] = "Metal"
@@ -175,7 +184,7 @@ extension Engine {
             history = remote.records()
             report = [:]
             let stats = remote.stats()
-            for key in ["underruns","missingMs","skippedMs","queued","reserve"] {
+            for key in ["underruns","missingMs","concealedMs","unfilledMs","skippedMs","queued","reserve"] {
                 report[key] = (stats[key] as? NSNumber)?.doubleValue
             }
             if !history.isEmpty {

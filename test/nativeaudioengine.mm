@@ -32,8 +32,22 @@ int main()
                 if (std::abs(l)>0.01) nonzero++;
             }
         }
+        // Delay 70 ms of incoming audio. The real source node and mixer
+        // should deliver nonzero stereo output until the burst arrives.
+        unsigned during = 0;
+        for (int t=0;t<120;t+=5) {
+            if (t==70) for (int i=0;i<7;i++) sound->append(block,480);
+            if (t>=70 && t%10==0) sound->append(block,480);
+            if ([engine renderOffline:240 toBuffer:out error:&error] != AVAudioEngineManualRenderingStatusSuccess) return 4;
+            if (t>=25 && t<70) for (unsigned i=0;i<out.frameLength;++i) {
+                float l = out.floatChannelData[0][i], r = out.floatChannelData[1][i];
+                if (!std::isfinite(l) || std::abs(l+r) > 0.0001) return 5;
+                if (std::abs(l)>0.01) ++during;
+            }
+        }
         [engine stop];
         printf("Offline Core Audio: %u nonzero stereo frames, %llu underruns\n", nonzero,sound->underruns.load());
-        return nonzero < 88000 || sound->underruns != 0;
+        return nonzero < 88000 || during < 1800 || sound->underruns != 1 ||
+            !sound->concealed || sound->unfilled || sound->missing != sound->concealed;
     }
 }

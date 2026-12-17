@@ -19,9 +19,7 @@ SYSTEM = ("/System/", "/usr/lib/")
 COMMAND = re.compile(r"^\s*cmd (LC_\w+)\n\s*cmdsize \d+\n\s*(?:name|path) (.+) \(offset \d+\)", re.M)
 
 
-def inspect(app):
-    contents = (app / "Contents").resolve(strict=True)
-    framework = contents / "Frameworks"
+def check_classic(contents, framework):
     helper = framework / "QtWebEngineCore.framework/Versions/A/Helpers/QtWebEngineProcess.app/Contents"
     main = contents / "MacOS" / "chiaki"
     required = [main, helper / "MacOS/QtWebEngineProcess", contents / "MacOS/libSDL3.dylib",
@@ -34,14 +32,29 @@ def inspect(app):
         raise ValueError("Incorrect framework link for QtWebEngineProcess")
     if not (framework / "vulkan").samefile(framework / "libvulkan.1.dylib"):
         raise ValueError("Incorrect Vulkan loader link")
+    prepare_moltenvk.validate(contents / "Resources/vulkan/icd.d")
+    return main
+
+
+def inspect(app):
+    contents = (app / "Contents").resolve(strict=True)
+    framework = contents / "Frameworks"
     with (contents / "Info.plist").open("rb") as source:
         info = plistlib.load(source)
+    native = info["CFBundleIdentifier"] == "com.thromel.AwayPad.Native"
+    if native:
+        main = contents / "MacOS/AwayPad"
+        if not main.is_file() or not (contents / "Resources/Notices/Chiaki-OpenSSL.txt").is_file():
+            raise ValueError("Native executable or notices missing")
+    else:
+        main = check_classic(contents, framework)
     if info["CFBundleExecutable"] != main.name:
         raise ValueError("Unexpected main executable")
     subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
-    prepare_moltenvk.validate(contents / "Resources/vulkan/icd.d")
     records = []
     for path in sorted(contents.rglob("*")):
+        if native and path.is_symlink():
+            raise ValueError("Unexpected symbolic link in native bundle")
         if path.is_symlink():
             if os.path.isabs(os.readlink(path)) or not path.resolve(strict=True).is_relative_to(contents):
                 raise ValueError(f"Non-relocatable symlink at {path.relative_to(contents)}")
@@ -59,6 +72,14 @@ def inspect(app):
         header = subprocess.check_output(["otool", "-arch", "arm64", "-l", path], text=True)
         if "Load command 0" not in header:
             raise ValueError(f"Missing ARM64 Mach-O slice at {relative}")
+        if native:
+            if path != main and (path.parent != framework or path.suffix != ".dylib"):
+                raise ValueError(f"Unexpected native code at {relative}")
+            if re.search(r"Qt[A-Z0-9]|qml|SDL|MoltenVK|vulkan|placebo|libavcodec|libavutil", path.name, re.I):
+                raise ValueError(f"Unexpected framework at {relative}")
+            minimum = re.search(r"\bminos ([\d.]+)", header)
+            if not minimum or tuple(map(int,minimum[1].split("."))) > tuple(map(int,info["LSMinimumSystemVersion"].split("."))):
+                raise ValueError(f"Incompatible macOS deployment target at {relative}")
         embedded = []
         for command, ref in COMMAND.findall(header):
             if ref.startswith(SYSTEM):

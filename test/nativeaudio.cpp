@@ -36,12 +36,88 @@ static void simulate(unsigned delayMs) {
     printf("%u ms bursts: previous missing %.1f ms, skipped %.1f ms; adaptive missing %.1f ms, skipped %.1f ms, max step %.4f\n",
         delayMs,missing/48.,skipped/48.,q.missing.load()/48.,q.trimmed.load()/48.,jump);
     check(!q.overflow && q.reserve <= 50 && !q.trimmed && q.queued < 80);
+    check(q.concealed + q.unfilled == q.missing);
     if (delayMs <= 10) check(!q.missing && !q.underruns);
     if (delayMs) check(q.missing < missing+skipped);
     check(jump < 0.025f);
 }
 
+// 440 Hz, opposite polarity. A short gap must carry the waveform through
+// recovery. A prolonged outage must reach silence and stay there.
+static void outage(unsigned rate, unsigned duration, bool mute) {
+    AudioQueue q;
+    q.configure(2,rate);
+    int16_t block[960];
+    float l[240],r[240],previous=0;
+    float peakStep=0, energy=0;
+    unsigned n=rate/200, index=0, held=0;
+    for (unsigned t=0;t<1000;t+=5) {
+        if (!(t%10)) ++held;
+        if (t<300 || t>=300+duration) {
+            while (held) {
+                for (unsigned i=0;i<2*n;++i) {
+                    block[2*i]=int16_t(12000*std::sin(2*M_PI*440*(index++)/rate));
+                    block[2*i+1]=-block[2*i];
+                }
+                q.append(block,n*2);
+                --held;
+            }
+        }
+        q.volume = mute && t>=300 && t<300+duration ? 0 : 128;
+        q.play(n,l,r);
+        for (unsigned i=0;i<n;++i) {
+            check(std::isfinite(l[i]) && l[i]==-r[i]);
+            if (t>=320 && t<360) energy+=l[i]*l[i];
+            if (t>=300 && t<300+duration && (mute || t>=400)) check(!l[i]);
+            peakStep=std::max(peakStep,std::abs(l[i]-previous));
+            previous=l[i];
+        }
+    }
+    check(q.underruns==1 && q.concealed>0 && q.missing==q.concealed+q.unfilled);
+    if (!mute) check(energy>10 && peakStep<0.10);
+    if (duration<90) check(!q.unfilled && !q.trimmed);
+    else check(q.unfilled && q.concealed==rate*80/1000);
+}
+
+// A previous one-minute session starved for 32–62 ms at a time. Replay
+// the six durations on a stereo tone without storing any game audio.
+static void replay() {
+    unsigned covered = 0;
+    for (unsigned gap : {1774u,1538u,1849u,2527u,1696u,2969u}) {
+        AudioQueue q;
+        q.configure(2,48000);
+        int16_t input[4800];
+        for (int f=0;f<2400;f++) {
+            input[2*f]=int16_t(8000*std::sin(2*M_PI*f/100));
+            input[2*f+1]=-input[2*f];
+        }
+        float l[3000],r[3000];
+        q.append(input,2400);
+        q.play(1200,l,r);
+        q.play(1199,l,r);
+        q.play(gap,l,r);
+        check(q.missing==gap && q.concealed==gap && !q.unfilled);
+        for (unsigned i=0;i<gap;++i) check(l[i]==-r[i] && std::isfinite(l[i]));
+        for (unsigned i=0;i+100<=gap;i+=100) {
+            float energy = 0;
+            for (unsigned j=i;j<i+100;j++) energy+=l[j]*l[j];
+            check(energy>0.1f);
+        }
+        q.append(input,2400);
+        q.play(240,l,r);
+        check(!q.trimmed && q.underruns==1 && q.missing==gap);
+        covered+=q.concealed;
+    }
+    printf("Six simulated gaps, %.2f ms covered on stereo tone\n",covered/48.);
+}
+
 int main() {
+    replay();
+    for (unsigned rate : {24000u,48000u}) {
+        outage(rate,70,false);
+        outage(rate,70,true);
+        outage(rate,135,false);
+    }
     for (unsigned delay : {0u,10u,20u,40u,90u,100u}) simulate(delay);
     AudioQueue q;
     q.configure(1,48000);

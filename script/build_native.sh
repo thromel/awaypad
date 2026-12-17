@@ -48,7 +48,7 @@ cmake -S . -B "$out" -G Ninja \
     -DOPENSSL_CRYPTO_LIBRARY="$ssl/lib/libcrypto.dylib" \
     -DOPENSSL_SSL_LIBRARY="$ssl/lib/libssl.dylib" \
     -DCMAKE_PREFIX_PATH="$ssl;$prefix/opt/protobuf@29" \
-    -DCMAKE_C_FLAGS="-I$ssl/include -DCHIAKI_DISABLE_UPNP" \
+    -DCMAKE_C_FLAGS="-I$ssl/include -DCHIAKI_DISABLE_UPNP \"-ffile-prefix-map=$PWD=.\"" \
     -DCMAKE_CXX_FLAGS="-I$ssl/include" \
     -DCURL_CA_BUNDLE=/etc/ssl/cert.pem \
     -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \

@@ -36,6 +36,10 @@ if not os.path.ismount(path) or not os.statvfs(path).f_flag & os.ST_RDONLY:
     sys.exit("Expected a private read-only mount")
 PY
 app="$volume/AwayPad.app"
+if [[ -d "$volume/AwayPad Native.app" ]]; then
+    [[ ! -e "$app" ]] || { echo "Ambiguous image" >&2; exit 1; }
+    app="$volume/AwayPad Native.app"
+fi
 [[ -d "$app" && ! -L "$app" ]] || { echo "Local app missing in image" >&2; exit 1; }
 python3 -B "$repo/script/inspect_macos_bundle.py" "$app" > "$work/mounted.json"
 if [[ $# == 2 ]]; then

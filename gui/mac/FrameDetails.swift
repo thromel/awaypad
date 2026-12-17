@@ -22,7 +22,9 @@ struct FrameDetails: View {
                 GroupBox("Audio playback") {
                     VStack {
                         metric("Buffer underruns", "underruns")
-                        metric("Time without samples", "missingMs", " ms")
+                        metric("Missing input", "missingMs", " ms")
+                        metric("Concealed", "concealedMs", " ms")
+                        metric("Unfilled", "unfilledMs", " ms")
                         metric("Audio discarded", "skippedMs", " ms")
                         metric("Audio reserve target", "reserve", " ms")
                     }.padding(6)
