@@ -563,12 +563,12 @@
 </table>
 <p>The first three values start at zero. Preserve duplicate arrivals, ties and rollover. The first unit index can be nonzero. The replay subtracts it from the first packet number to initialize the queue. A <a href="macos-frame-study.html">frame study</a> containing only frame summaries lacks individual packet arrivals and cannot be converted to this format.</p>
 <h2 id="interpret-the-results">Interpret the results<a class="headerlink" href="#interpret-the-results" title="Permanent link">&para;</a></h2>
-<p>All six deadlines see the same arrivals. The test runs the production 64-entry reorder queue, timeout logic and frame processor. It creates synthetic 16-byte units in memory, encodes parity when needed and checks reconstructed bytes. It uses exact microsecond timers with expiration winning ties. Live socket wakeups, processor scheduling and decoding can change the outcome.</p>
+<p>All six fixed deadlines and the additional <code>-repair</code> policy see the same arrivals. Build 8 uses the 16 ms deadline as an upper bound. It can release a gap earlier if the current frame has enough distinct, compatible units for repair, or if the missing packets are trailing parity for a completed frame. A gap before the first packet of a frame retains the ordinary deadline. The test runs the production 64-entry reorder queue, timeout logic and frame processor. It creates synthetic 16-byte units in memory, encodes parity when needed and checks reconstructed bytes. It uses exact microsecond timers with expiration winning ties. Live socket wakeups, processor scheduling and decoding can change the outcome.</p>
 <ul>
 <li><strong>ready</strong> counts observed frames that produced complete data. <strong>repaired</strong> is the subset that used forward error correction (FEC). This tests whether the observed unit pattern can be repaired. It cannot establish whether the original stream decoded.</li>
 <li><strong>incomplete</strong> counts observed frames without enough accepted units. <strong>edge_incomplete</strong> identifies the subset at the beginning or end, which can reflect capture boundaries. A frame absent from the entire recording has no known unit geometry and falls outside the frame count.</li>
 <li><strong>unsupported</strong> counts frames requiring FEC beyond 256 total units or exceeding the frame processor’s slot limit. These are excluded from both ready and incomplete counts.</li>
-<li><strong>late_frames</strong> counts frames with at least one distinct unit arriving behind the queue head. A frame can still be repaired. <strong>over_budget</strong> counts complete frames taking more than 16,667 µs from first observed unit to assembly. <strong>evicted</strong> counts queue drops under pressure. <strong>skipped_sequences</strong> counts missing packet positions passed on timeout.</li>
+<li><strong>late_frames</strong> counts frames with at least one distinct unit arriving behind the queue head. A frame can still be repaired. <strong>over_budget</strong> counts complete frames taking more than 16,667 µs from first observed unit to assembly. <strong>evicted</strong> counts queue drops under pressure. <strong>skipped_sequences</strong> counts missing packet positions passed on timeout or early release.</li>
 <li><strong>blocked_ms</strong> counts wall time with a hole ahead of buffered video. Overlapping waits count once. <strong>waited</strong> counts complete frames delivered after enough distinct units had arrived. <strong>frame_wait_sum_ms</strong> sums those extra delays across frames and can exceed blocked time.</li>
 <li><strong>over50</strong> and <strong>max_gap_ms</strong> measure intervals between consecutive assembled frames. These exclude the first frame and omit rendering, display and controller timing.</li>
 </ul>
@@ -608,6 +608,13 @@
 <td style="text-align: right;">31.1 ms</td>
 </tr>
 <tr>
+<td>16 ms with early repair</td>
+<td style="text-align: right;">5</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">6</td>
+<td style="text-align: right;">28.2 ms</td>
+</tr>
+<tr>
 <td>20 ms</td>
 <td style="text-align: right;">0</td>
 <td style="text-align: right;">0</td>
@@ -616,7 +623,8 @@
 </tr>
 </tbody>
 </table>
-<p>These numbers describe the synthetic reordered case. All four deadlines still produce three long assembly gaps. Compare multiple real captures before changing a live timeout.</p>
+<p>In the synthetic reordered case, early repair cuts cumulative waiting across complete frames from 124.7 ms to 96.6 ms. The longest assembly gap falls from 126.567 ms to 110.767 ms. More units arrive after their frame is repaired, which can affect reported loss. One frame still lacks enough units by the deadline.</p>
+<p>The <code>multi</code> case drops two separated source units across a packet sequence wrap. The <code>parity</code> case drops the final parity packet as the frame number wraps. Early repair eliminates 15.9 ms and 15.7 ms of extra waiting respectively. All four deadlines still produce three long assembly gaps. Compare multiple real captures before changing a live timeout.</p>
 
 
 
