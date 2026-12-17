@@ -34,6 +34,8 @@ ssl="$prefix/opt/openssl@3"
 export PATH="$W/py/bin:$prefix/opt/protobuf@29/bin:$PATH"
 export PKG_CONFIG_PATH="$ssl/lib/pkgconfig:$prefix/opt/protobuf@29/lib/pkgconfig"
 export CPATH="$ssl/include"
+# Bundled curl rewrites .3 anywhere in man-page paths, including the
+# preview.3 archive directory. The app does not ship curl man pages.
 cmake -S . -B "$out" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_OSX_ARCHITECTURES=arm64 \
@@ -50,6 +52,7 @@ cmake -S . -B "$out" -G Ninja \
     -DCMAKE_PREFIX_PATH="$ssl;$prefix/opt/protobuf@29" \
     -DCMAKE_C_FLAGS="-I$ssl/include -DCHIAKI_DISABLE_UPNP \"-ffile-prefix-map=$PWD=.\"" \
     -DCMAKE_CXX_FLAGS="-I$ssl/include" \
+    -DBUILD_LIBCURL_DOCS=OFF -DBUILD_MISC_DOCS=OFF \
     -DCURL_CA_BUNDLE=/etc/ssl/cert.pem \
     -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     -DPython3_EXECUTABLE="$W/py/bin/python" \
