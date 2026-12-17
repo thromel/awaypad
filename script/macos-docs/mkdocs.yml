@@ -39,7 +39,9 @@ theme:
         name: Switch to light mode
 use_directory_urls: false
 nav:
-  - Mac guide: index.md
+  - Overview: index.md
+  - Mac guide: macos-swiftui.md
+  - Classic Mac guide: macos-native.md
   - Frame pacing: macos-frame-study.md
   - Packet replay: macos-reorder-replay.md
   - Mac packaging: macos-packaging.md
@@ -49,6 +51,8 @@ extra_css:
 extra:
   generator: false
   descriptions:
+    macos-native.md: Classic AwayPad setup and earlier benchmarks for Metal and Vulkan.
+    macos-swiftui.md: Install, set up and build AwayPad Native for Apple Silicon.
     macos-frame-study.md: Compare AwayPad’s frame pacing policies over a PSN connection and interpret the timing data from your Mac.
     macos-reorder-replay.md: Replay video packet timing offline to measure how long AwayPad waits for missing units and when error correction helps.
     macos-packaging.md: Build, test and package a local ARM64 copy of AwayPad on macOS.

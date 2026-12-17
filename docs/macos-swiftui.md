@@ -1,6 +1,14 @@
 # AwayPad Native for Apple Silicon
 
-This development build uses a macOS application loop and the existing Chiaki C protocol library. SwiftUI and AppKit own the interface. VideoToolbox decodes H.264 or HEVC SDR into Core Video surfaces that Metal can sample directly. Game Controller and AppKit handle input. Core Audio plays decoded Opus samples. The standalone target builds without Qt, SDL, Vulkan, libplacebo or FFmpeg. The published preview remains an earlier build.
+Preview 2 (Build 4) uses a macOS application loop and the existing Chiaki C protocol library. SwiftUI and AppKit own the interface. VideoToolbox decodes H.264 or HEVC SDR into Core Video surfaces that Metal can sample directly. Game Controller and AppKit handle input. Core Audio plays decoded Opus samples. The standalone target builds without Qt, SDL, Vulkan, libplacebo or FFmpeg.
+
+## Install Preview 2
+
+[Download AwayPad Native for Apple Silicon](https://github.com/thromel/awaypad/releases/download/awaypad-1.10.1-preview.2/AwayPad-1.10.1-preview.2-macOS-arm64.dmg) · [Release notes and checksums](https://github.com/thromel/awaypad/releases/tag/awaypad-1.10.1-preview.2)
+
+Requires macOS 27.2 or later. This tester preview has a local signature and no Apple notarization. macOS may block it. Keep security protections enabled. If needed, follow the source build below.
+
+Quit chiaki-ng and AwayPad. Keep a backup of your current app and profile. Open the disk image, drag **AwayPad Native** into Applications, then eject the disk. Open the app when you’re ready to connect. Auto-connect can wake your PS5. Earlier builds share the same profile, so keep them closed during play.
 
 ## Build and try it offline
 
@@ -119,3 +127,20 @@ The image test mounts the disk read-only and compares the signed code, metadata 
 The default package is locally signed. A distribution build needs a Developer ID Application certificate with its private key. Re-stage with `python3 script/bundle_native.py --identity "$DEVELOPER_ID"`. This signs the nested libraries before the app, with hardened runtime and secure timestamps. Repeat the package checks, then sign the new image with `codesign --sign "$DEVELOPER_ID" --timestamp "$image"` and verify it with `codesign --verify --strict "$image"`.
 
 For an authorized release, submit the signed image using `xcrun notarytool submit "$image" --keychain-profile "$NOTARY_PROFILE" --wait`. Only after acceptance, run `xcrun stapler staple "$image"`, `xcrun stapler validate "$image"` and `spctl --assess --type open --context context:primary-signature --verbose "$image"`. Repeat the mounted image test, compute the final checksum and test a downloaded copy on a separate Mac.
+
+## Preview 2 test notes
+
+We ran two PSN sessions on an M5 Pro with the same 1080p60 HEVC profile and 20 Mbps target. The comparison used the previous native playback code and Preview 2’s playback code. The previous build in this comparison is a development build, separate from the public Qt-based Preview 1.
+
+| Metric | Previous native build | Preview 2 |
+| --- | ---: | ---: |
+| Median local display delay | 20.38 ms | 19.46 ms |
+| 95th percentile display delay | 40.66 ms | 33.18 ms |
+| Displayed frames per second | 59.47 | 59.63 |
+| 95th percentile frame interval | 25.00 ms | 31.70 ms |
+| Display gaps over 50 ms | 5 | 6 |
+| Missing audio left unfilled | 428 ms | 110 ms |
+
+Display delay starts at frame assembly and ends at presentation. It excludes controller input and network transit. We excluded the first 60 displayed frames for delay and used the full run for frame intervals. Other counters cover seconds 5–65. The sessions had different network conditions. Frame spacing was less consistent in the second run.
+
+The PS5 was idle. Measured video traffic averaged about 0.6 Mbps, with silent audio during the comparison window. The recovery routine filled five of six interruptions completely. These counters cannot establish audible quality during gameplay. In a separate local test, moving 1080p HEVC video at 20.15 Mbps displayed 1,198 of 1,200 frames over 20 seconds with no decoder errors. The public disk image was rebuilt to remove local build paths after these tests.

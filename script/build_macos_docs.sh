@@ -8,14 +8,13 @@ trap 'rm -rf "$scratch"' EXIT
 cp -R script/macos-docs/. "$scratch/"
 mkdir -p "$scratch/docs/images" "$scratch/docs/source"
 
-# GitHub reads the originals in docs/. MkDocs serves the Mac guide at /.
-for page in macos-{native,frame-study,reorder-replay,packaging,notices}.md; do
-    sed -e 's|(macos-native.md#|(index.md#|g' \
-        -e 's|(../COPYING)|(source/COPYING.txt)|g' \
+# GitHub reads the originals in docs/. The landing page and Mac guides share one site.
+for page in macos-{swiftui,native,frame-study,reorder-replay,packaging,notices}.md; do
+    sed -e 's|(../COPYING)|(source/COPYING.txt)|g' \
         -e 's|(../LICENSES/|(source/|g' \
         -e 's|(../script/prepare_moltenvk.py)|(source/prepare_moltenvk.py.txt)|g' \
         -e 's|(../scripts/macos-sign.sh)|(source/macos-sign.sh.txt)|g' \
-        "docs/$page" > "$scratch/docs/${page/macos-native/index}"
+        "docs/$page" > "$scratch/docs/$page"
 done
 # Ship the referenced license texts and scripts as inert, readable copies.
 for file in COPYING LICENSES/AGPL-3.0-only-OpenSSL.txt script/prepare_moltenvk.py scripts/macos-sign.sh; do

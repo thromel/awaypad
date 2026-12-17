@@ -5,29 +5,31 @@
 <h1 align="center">AwayPad</h1>
 <p align="center"><strong>Home console. Away game.</strong></p>
 <p align="center">
-  <a href="https://github.com/thromel/awaypad/releases/download/awaypad-1.10.1-preview.1/AwayPad-1.10.1-preview.1-macOS-arm64.dmg"><img src="docs/images/download-awaypad.svg" alt="Download AwayPad for Mac" width="280" height="48"></a>
+  <a href="https://github.com/thromel/awaypad/releases/download/awaypad-1.10.1-preview.2/AwayPad-1.10.1-preview.2-macOS-arm64.dmg"><img src="docs/images/download-awaypad.svg" alt="Download AwayPad for Mac" width="280" height="48"></a>
 </p>
 <p align="center">
-  <a href="https://github.com/thromel/awaypad/releases/tag/awaypad-1.10.1-preview.1">1.10.1 Preview 1</a> · Apple Silicon · macOS 27.2+ · 218 MiB<br>
+  <a href="https://github.com/thromel/awaypad/releases/tag/awaypad-1.10.1-preview.2">1.10.1 Preview 2</a> · Apple Silicon · macOS 27.2+ · 4.86 MiB<br>
   This preview is signed ad hoc. Apple hasn’t notarized it, so macOS may block it.
 </p>
 <p align="center">
-  <a href="https://tanzimhromel.com/awaypad/">Mac guide</a> ·
-  <a href="https://tanzimhromel.com/awaypad/#metal-vs-vulkan">Benchmarks</a> ·
-  <a href="docs/macos-packaging.md">Build and package</a>
+  <a href="https://tanzimhromel.com/awaypad/">Overview</a> ·
+  <a href="https://tanzimhromel.com/awaypad/macos-swiftui.html">Mac guide</a> ·
+  <a href="https://tanzimhromel.com/awaypad/macos-native.html#metal-vs-vulkan">Benchmarks</a> ·
+  <a href="docs/macos-swiftui.md#package-the-native-application">Build and package</a>
 </p>
 
 AwayPad is an open-source PS5 Remote Play client for Apple Silicon Macs. Connect to your home console over PlayStation Network, even when you’re away. It’s an independent fork of [chiaki-ng](https://github.com/chiaki-ng/chiaki-ng) built on [Chiaki](https://git.sr.ht/~thestr4ng3r/chiaki).
 
+- **Core Audio** can bridge short interruptions of up to 80 ms, then fade back into live audio.
 - **Native Metal video** displays compatible SDR frames directly from VideoToolbox.
 - **Frame diagnostics** show where a pause first appeared, from packet arrival to the screen. You can compare immediate delivery with prediction for recurring pauses.
 - **PSN reconnection** can verify a renamed PS5 against your saved registration.
 
-On an M5 Pro, median 1080p render time dropped from **5.955 ms with Vulkan to 0.696 ms with Metal** in an offscreen test. That’s an **8.56×** rendering speedup. [Remote playback results](https://tanzimhromel.com/awaypad/#remote-playback-over-psn) cover a separate live session. Neither test measures controller-to-screen latency.
+On an M5 Pro, median 1080p render time dropped from **5.955 ms with Vulkan to 0.696 ms with Metal** in an offscreen test. That’s an **8.56×** rendering speedup. [Remote playback results](https://tanzimhromel.com/awaypad/macos-native.html#remote-playback-over-psn) cover a separate live session. Neither test measures controller-to-screen latency.
 
 ## Build on a Mac
 
-The default local build uses SwiftUI, AppKit, VideoToolbox, Metal, Core Audio and Game Controller. Read the [standalone Mac build guide](docs/macos-swiftui.md) for prerequisites and offline tests. The public preview still uses the earlier interface.
+The default local build uses SwiftUI, AppKit, VideoToolbox, Metal, Core Audio and Game Controller. Read the [standalone Mac build guide](docs/macos-swiftui.md) for prerequisites and offline tests.
 
 ```sh
 git clone --recurse-submodules https://github.com/thromel/awaypad.git

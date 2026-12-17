@@ -39,7 +39,7 @@
   {% endif %}
 {% endblock %}
 {% block content %}
-  {% if page and page.is_homepage %}<div class="awaypad-guide">{% endif %}
+  {% if page and page.file.src_uri == "macos-native.md" %}<div class="awaypad-guide">{% endif %}
   {{ super() }}
-  {% if page and page.is_homepage %}</div>{% endif %}
+  {% if page and page.file.src_uri == "macos-native.md" %}</div>{% endif %}
 {% endblock %}

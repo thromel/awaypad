@@ -1,21 +1,8 @@
-# AwayPad
+# Classic AwayPad for Mac
 
-**Home console. Away game.**
+Looking for **Preview 2**? [Install the native app](macos-swiftui.md#install-preview-2) or [download the latest tester preview](https://github.com/thromel/awaypad/releases/tag/awaypad-1.10.1-preview.2).
 
-Play your PS5 on an Apple Silicon Mac over PlayStation Network (PSN). AwayPad sends compatible video frames straight from VideoToolbox to Metal. If the picture stutters, frame diagnostics can show where the delay first appeared.
-
-<div class="awaypad-download">
-  <a href="https://github.com/thromel/awaypad/releases/download/awaypad-1.10.1-preview.1/AwayPad-1.10.1-preview.1-macOS-arm64.dmg">Download AwayPad for Mac</a>
-  <span>1.10.1 Preview 1 · Apple Silicon · macOS 27.2+ · 218 MiB</span>
-</div>
-
-This preview is signed ad hoc and hasn’t been notarized by Apple. macOS may block it. [Read the release notes](https://github.com/thromel/awaypad/releases/tag/awaypad-1.10.1-preview.1).
-
-[Build the app](#build-the-app) · [Configure Metal](#configure-metal) · [Playback results](#metal-vs-vulkan)
-
-**Already using chiaki-ng?** AwayPad shares your saved profile, settings and console registrations. Keep your original installation and quit it before opening AwayPad. Auto-connect can wake your PS5.
-
-To install the preview, open the disk image, drag **AwayPad** to **Applications** and eject the disk. Then [configure Metal](#configure-metal).
+This page covers the earlier Qt client and its historical Metal and Vulkan measurements. Both versions share your settings and console registrations.
 
 ## Build the app
 

@@ -1,0 +1,102 @@
+{% set repo = config.repo_url %}
+{% set release = repo ~ '/releases/tag/awaypad-1.10.1-preview.2' %}
+{% set dmg = repo ~ '/releases/download/awaypad-1.10.1-preview.2/AwayPad-1.10.1-preview.2-macOS-arm64.dmg' %}
+{% macro icon(name) %}<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#{{ name }}"/></svg>{% endmacro %}
+{% macro download() %}<a class="download" href="{{ dmg }}">{{ icon('apple') }}Download for Mac</a>{% endmacro %}
+{% macro github() %}<a class="github" href="{{ repo }}" aria-label="AwayPad on GitHub">{{ icon('github') }}<span>GitHub ↗</span></a>{% endmacro %}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AwayPad · PS5 Remote Play for Apple Silicon</title>
+<meta name="description" content="{{ config.site_description | e }}">
+<meta name="theme-color" content="#040a11">
+<link rel="canonical" href="{{ config.site_url }}">
+<link rel="icon" href="images/awaypad.svg">
+<meta property="og:type" content="website">
+<meta property="og:title" content="AwayPad · Your PS5. Anywhere.">
+<meta property="og:description" content="{{ config.site_description | e }}">
+<meta property="og:url" content="{{ config.site_url }}">
+<meta property="og:image" content="{{ config.site_url }}assets/drive.webp">
+<meta property="og:image:alt" content="An illustrated racing scene on a MacBook with a controller">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="assets/product.css">
+<script defer src="assets/product.js"></script>
+</head>
+<body id="overview">
+<svg aria-hidden="true" width="0" height="0" style="position:absolute">
+<defs>
+<symbol id="apple" viewBox="0 0 24 24"><path fill="currentColor" d="M17.05.54c.08 1.26-.42 2.61-1.22 3.58-.83 1-2.22 1.78-3.56 1.67-.13-1.25.48-2.6 1.23-3.44.82-.97 2.23-1.69 3.55-1.81Zm3.86 7.88c-.18.11-2.5 1.44-2.47 4.31.03 3.44 3.01 4.59 3.05 4.61-.03.09-.48 1.65-1.58 3.26-.94 1.39-1.93 2.76-3.48 2.79-1.53.03-2.02-.9-3.77-.9-1.76 0-2.3.87-3.75.93-1.49.05-2.64-1.49-3.6-2.87-1.96-2.84-3.46-8.04-1.43-11.55 1-1.74 2.79-2.84 4.72-2.87 1.47-.02 2.86.99 3.76.99.89 0 2.57-1.22 4.35-1.04.76.03 2.82.31 4.2 2.34Z"/></symbol>
+<symbol id="github" viewBox="0 0 24 24"><path fill="currentColor" d="M12 .5a12 12 0 0 0-3.8 23.38c.6.11.82-.26.82-.58v-2.24c-3.34.73-4.04-1.42-4.04-1.42-.55-1.39-1.34-1.76-1.34-1.76-1.09-.75.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.07 1.84 2.81 1.31 3.49 1 .11-.78.42-1.31.76-1.61-2.66-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.62-5.49 5.92.43.37.82 1.1.82 2.22v3.31c0 .32.21.7.83.58A12 12 0 0 0 12 .5Z"/></symbol>
+<symbol id="chip" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 1v3m4-3v3m4-3v3M8 20v3m4-3v3m4-3v3M1 8h3m-3 4h3m-3 4h3m16-8h3m-3 4h3m-3 4h3"/></symbol>
+<symbol id="screen" viewBox="0 0 24 24"><rect x="1.5" y="3" width="21" height="14" rx="1.8"/><path d="M12 17v4m-5 0h10"/></symbol>
+<symbol id="sound" viewBox="0 0 24 24"><path d="M2 10v4m5-8v12m5-16v20m5-16v12m5-8v4"/></symbol>
+<symbol id="code" viewBox="0 0 24 24"><path d="m6.5 6.5-5.5 5.5 5.5 5.5m11-11 5.5 5.5-5.5 5.5M14.5 3l-5 18"/></symbol>
+</defs></svg>
+<header>
+  <a class="brand" href="#overview"><img width="60" height="60" src="images/awaypad.svg" alt="">AwayPad</a>
+  <nav aria-label="Main">
+    <a href="#overview" aria-current="location">Overview</a>
+    <a href="#performance">Performance</a>
+    <a href="#setup">Setup</a>
+    <a href="macos-swiftui.html">Docs ↗</a>
+  </nav>
+  {{ github() }}
+</header>
+<main>
+  <section class="hero">
+    <div class="pitch">
+      <h1>Your PS5.<br><em>Anywhere.</em></h1>
+      <p>Play your PS5 remotely on your Mac.<br>Free, open source, and built for Apple Silicon.</p>
+      <div class="actions">{{ download() }}<a href="{{ release }}">Release notes ↗</a></div>
+      <small>Preview 2 · macOS 27.2+ · Apple Silicon</small>
+    </div>
+    <img class="art" fetchpriority="high" width="1774" height="887" src="assets/drive.webp" alt="Illustration of a coastal racing game on a MacBook beside a game controller">
+  </section>
+  <ul aria-label="Features">
+    <li>{{ icon('chip') }}Native Metal</li>
+    <li>{{ icon('screen') }}1080p60 HEVC</li>
+    <li>{{ icon('sound') }}Core Audio</li>
+    <li>{{ icon('code') }}Open source</li>
+  </ul>
+  <section id="performance" class="split">
+    <div>
+      <h2>Every frame <em>counts.</em></h2>
+      <p>We measured the time from frame assembly to presentation on an M5 Pro.</p>
+      <a class="notes" href="macos-swiftui.html#preview-2-test-notes">Read the test notes ↗</a>
+    </div>
+    <figure>
+      <figcaption>Median display delay</figcaption>
+      <div><strong>Preview 2</strong><i style="--width:95.49%"></i><b>19.46 ms</b></div>
+      <div>Previous build<i></i><b>20.38 ms</b></div>
+    </figure>
+  </section>
+  <section id="setup" class="split">
+    <div><h2>Ready to play?</h2>{{ download() }}</div>
+    <div>
+      <details open>
+        <summary><span>01</span>Install AwayPad</summary>
+        <p>Apple Silicon, macOS 27.2 or later. This preview is signed locally and hasn’t been notarized by Apple. macOS may block it.</p>
+        <p>Quit any earlier client. Open the disk image and drag AwayPad Native into Applications. If blocked, keep security protections enabled and <a href="macos-swiftui.html#build-and-try-it-offline">build from source</a>.</p>
+      </details>
+      <details>
+        <summary><span>02</span>Connect your PS5</summary>
+        <p>AwayPad shares your chiaki-ng profile. If you’ve already paired, choose your saved PS5. Auto-connect can wake the console.</p>
+        <p>For first-time setup, enable Remote Play on your PS5, sign in to PSN and <a href="macos-swiftui.html#sign-in-and-pairing">pair the console</a> before leaving home.</p>
+      </details>
+      <details>
+        <summary><span>03</span>Start playing</summary>
+        <p>Connect a controller to your Mac, choose the PSN connection and start playing. Keyboard and pointer controls are experimental.</p>
+        <p>Set the resolution and bitrate in Video settings. Open Frame Diagnostics during play to check for network or display gaps.</p>
+      </details>
+    </div>
+  </section>
+</main>
+<footer>
+  <a href="#overview">AwayPad</a>
+  <span>Built on <a href="https://git.sr.ht/~thestr4ng3r/chiaki">Chiaki</a> and <a href="https://github.com/chiaki-ng/chiaki-ng">chiaki-ng</a></span>
+  <a href="{{ repo }}">GitHub ↗</a><a href="{{ repo }}/blob/main/COPYING">License ↗</a>
+</footer>
+</body>
+</html>
