@@ -256,7 +256,61 @@
   <span class="md-ellipsis">
     
   
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="macos-swiftui.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
     Mac guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="macos-native.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Classic Mac guide
   
 
     
@@ -527,6 +581,7 @@
 
 
 <h1 id="package-awaypad-for-apple-silicon">Package AwayPad for Apple Silicon<a class="headerlink" href="#package-awaypad-for-apple-silicon" title="Permanent link">&para;</a></h1>
+<p>This page covers the classic preview package. The <a href="macos-swiftui.html">standalone Mac client</a> has a separate build without Qt or Vulkan.</p>
 <p>Build a locally signed ARM64 copy of <code>AwayPad.app</code> and an optional disk image. The commands below leave your installed apps in place and keep PSN disconnected. A normal launch uses your existing chiaki-ng profile and may wake your console.</p>
 <h2 id="prepare-a-fresh-checkout">Prepare a fresh checkout<a class="headerlink" href="#prepare-a-fresh-checkout" title="Permanent link">&para;</a></h2>
 <p>Use a native Apple Silicon shell, Xcode Command Line Tools, Homebrew and Python 3.10 or newer. Run the following from the checkout root. Use the same source revision and its recorded submodule commits when comparing builds.</p>
@@ -534,7 +589,7 @@
 brew<span class="w"> </span>install<span class="w"> </span>cmake<span class="w"> </span>ninja<span class="w"> </span>pkgconf<span class="w"> </span>python<span class="w"> </span>qt@6<span class="w"> </span>qtwebengine<span class="w"> </span>ffmpeg<span class="w"> </span>opus<span class="w"> </span>openssl@3<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>nasm<span class="w"> </span>protobuf@29<span class="w"> </span>speexdsp<span class="w"> </span>libplacebo<span class="w"> </span>json-c<span class="w"> </span>miniupnpc<span class="w"> </span>libevent<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>sdl2-compat<span class="w"> </span>sdl3<span class="w"> </span>vulkan-headers<span class="w"> </span>vulkan-loader
-./script/build_and_run.sh<span class="w"> </span>--build-only
+./script/build_and_run.sh<span class="w"> </span>--classic<span class="w"> </span>--build-only
 <span class="nv">app</span><span class="o">=</span><span class="s2">"</span><span class="k">$(</span>cat<span class="w"> </span>build/packaged-path<span class="k">)</span><span class="s2">"</span>
 </code></pre></div>
 <p>The script uses a build-local virtual environment, OpenSSL 3, protobuf 29, the bundled curl and the project’s UPnP-disabled build option. It compiles Release and runs CTest before staging in a new subdirectory of <code>build/</code>. Set <code>CMAKE_BUILD_PARALLEL_LEVEL</code> to lower the default ten compile jobs. The launch modes without <code>--build-only</code> can connect to PSN. They refuse to interrupt another running <code>chiaki</code> process, including AwayPad and chiaki-ng.</p>

@@ -1,0 +1,885 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+  
+  
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Home console. Away game. Play your PS5 on an Apple Silicon Mac with AwayPad, an open-source Remote Play client with native Metal video.">
+      
+      
+        <meta name="author" content="thromel">
+      
+      
+        <link rel="canonical" href="https://tanzimhromel.com/awaypad/macos-swiftui.html">
+      
+      
+        <link rel="prev" href="index.html">
+      
+      
+        <link rel="next" href="macos-native.html">
+      
+      
+        
+      
+      
+      <link rel="icon" href="images/awaypad.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+  
+
+    
+  
+    
+      
+        <title>Mac guide - AwayPad</title>
+      
+    
+  
+
+    
+      <link rel="stylesheet" href="assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="assets/awaypad.css">
+    
+    <script>__md_scope=new URL(".",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  
+  
+    
+    
+    
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="AwayPad">
+    <meta property="og:title" content="Mac guide · AwayPad">
+    <meta property="og:description" content="Install, set up and build AwayPad Native for Apple Silicon.">
+    <meta property="og:url" content="https://tanzimhromel.com/awaypad/macos-swiftui.html">
+    <meta property="og:image" content="https://tanzimhromel.com/awaypad/images/awaypad.png">
+    <meta property="og:image:type" content="image/png">
+    <meta property="og:image:width" content="1024">
+    <meta property="og:image:height" content="1024">
+    <meta property="og:image:alt" content="AwayPad app icon">
+    <meta name="twitter:card" content="summary">
+    <meta name="twitter:title" content="Mac guide · AwayPad">
+    <meta name="twitter:description" content="Install, set up and build AwayPad Native for Apple Silicon.">
+    <meta name="twitter:image" content="https://tanzimhromel.com/awaypad/images/awaypad.png">
+    <meta name="twitter:image:alt" content="AwayPad app icon">
+  
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#awaypad-native-for-apple-silicon" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="index.html" title="AwayPad" class="md-header__button md-logo" aria-label="AwayPad" data-md-component="logo">
+      
+  <img src="images/awaypad.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            AwayPad
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Mac guide
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/thromel/awaypad" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    thromel/awaypad
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+  
+
+<nav class="md-nav md-nav--primary md-nav--integrated" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="index.html" title="AwayPad" class="md-nav__button md-logo" aria-label="AwayPad" data-md-component="logo">
+      
+  <img src="images/awaypad.svg" alt="logo">
+
+    </a>
+    AwayPad
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/thromel/awaypad" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    thromel/awaypad
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="index.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Mac guide
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="macos-swiftui.html" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Mac guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#install-preview-2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Install Preview 2
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#build-and-try-it-offline" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Build and try it offline
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#get-around" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Get around
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#advanced-settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Advanced Settings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#sign-in-and-pairing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sign-in and pairing
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#audio-and-frame-timing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Audio and frame timing
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#compatibility-and-testing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Compatibility and testing
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#measure-a-candidate" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Measure a candidate
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#package-the-native-application" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Package the native application
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Package the native application">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#distribution-signing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Distribution signing
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#preview-2-test-notes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Preview 2 test notes
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="macos-native.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Classic Mac guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="macos-frame-study.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Frame pacing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="macos-reorder-replay.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Packet replay
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="macos-packaging.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Mac packaging
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="macos-notices.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Dependency notices
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+  
+  
+                  
+
+
+
+<h1 id="awaypad-native-for-apple-silicon">AwayPad Native for Apple Silicon<a class="headerlink" href="#awaypad-native-for-apple-silicon" title="Permanent link">&para;</a></h1>
+<p>Preview 2 (Build 4) uses a macOS application loop and the existing Chiaki C protocol library. SwiftUI and AppKit own the interface. VideoToolbox decodes H.264 or HEVC SDR into Core Video surfaces that Metal can sample directly. Game Controller and AppKit handle input. Core Audio plays decoded Opus samples. The standalone target builds without Qt, SDL, Vulkan, libplacebo or FFmpeg.</p>
+<h2 id="install-preview-2">Install Preview 2<a class="headerlink" href="#install-preview-2" title="Permanent link">&para;</a></h2>
+<p><a href="https://github.com/thromel/awaypad/releases/download/awaypad-1.10.1-preview.2/AwayPad-1.10.1-preview.2-macOS-arm64.dmg">Download AwayPad Native for Apple Silicon</a> · <a href="https://github.com/thromel/awaypad/releases/tag/awaypad-1.10.1-preview.2">Release notes and checksums</a></p>
+<p>Requires macOS 27.2 or later. This tester preview has a local signature and no Apple notarization. macOS may block it. Keep security protections enabled. If needed, follow the source build below.</p>
+<p>Quit chiaki-ng and AwayPad. Keep a backup of your current app and profile. Open the disk image, drag <strong>AwayPad Native</strong> into Applications, then eject the disk. Open the app when you’re ready to connect. Auto-connect can wake your PS5. Earlier builds share the same profile, so keep them closed during play.</p>
+<h2 id="build-and-try-it-offline">Build and try it offline<a class="headerlink" href="#build-and-try-it-offline" title="Permanent link">&para;</a></h2>
+<p>Start in the repository root on an Apple Silicon Mac with Xcode Command Line Tools and Homebrew.</p>
+<div class="highlight"><pre><span></span><code>git<span class="w"> </span>submodule<span class="w"> </span>update<span class="w"> </span>--init<span class="w"> </span>--recursive
+brew<span class="w"> </span>install<span class="w"> </span>cmake<span class="w"> </span>ninja<span class="w"> </span>pkgconf<span class="w"> </span>python<span class="w"> </span>opus<span class="w"> </span>openssl@3<span class="w"> </span>protobuf@29<span class="w"> </span>json-c<span class="w"> </span>miniupnpc<span class="w"> </span>libevent
+./script/build_and_run.sh<span class="w"> </span>--build-only
+<span class="nv">app</span><span class="o">=</span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/build/standalone/AwayPad Native.app"</span>
+open<span class="w"> </span>-n<span class="w"> </span><span class="s2">"</span><span class="nv">$app</span><span class="s2">"</span><span class="w"> </span>--args<span class="w"> </span>--native-preview
+</code></pre></div>
+<p>The script runs CTest and signs a local build. It checks the architecture and every linked library, embeds the portable dependencies and sets the minimum macOS version from the binaries. It leaves installed applications in place. The local signature is for development. This package has no Developer ID signature or notarization.</p>
+<p>Offline Preview shows a sample console and a subset of the advanced controls. It skips the saved profile, discovery, network session and actual sign-in or pairing. Use sample data only. You can explore Settings, inspect example frame data, and press ⌘O to preview the streaming controls. Edits last only until you quit. Video and controller input need a real session.</p>
+<p>For a real connection, quit any earlier copy and open the app normally. It shares your existing Chiaki profile. Auto-connect can wake your console.</p>
+<h2 id="get-around">Get around<a class="headerlink" href="#get-around" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Shortcut</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>⌘1, ⌘2, ⌘3</td>
+<td>Switch between Consoles, Controls and Performance</td>
+</tr>
+<tr>
+<td>⌘R</td>
+<td>Refresh PSN hosts from Consoles</td>
+</tr>
+<tr>
+<td>Arrow keys, Return</td>
+<td>Choose a console and connect</td>
+</tr>
+<tr>
+<td>⌘,</td>
+<td>Open Settings from the dashboard or stream</td>
+</tr>
+<tr>
+<td>⌘O</td>
+<td>Show or hide the stream controls</td>
+</tr>
+<tr>
+<td>⇧⌘D</td>
+<td>Confirm disconnect and leave the PS5 awake for this session</td>
+</tr>
+<tr>
+<td>Escape</td>
+<td>Dismiss stream controls or cancel a pending connection</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Consoles</strong> shows the connection route, pairing status and remote PS5 video target. The plus menu opens manual setup, pairing, local discovery, PSN sign-in, profiles and Advanced Settings.</p>
+<p><strong>Settings</strong> separates remote PS5 video, session behavior, controls and performance. Apply saves only the edited values. A profile switch or a conflicting change invalidates an old edit. Reopen Settings to review the current values. Video and prediction changes take effect on the next connection.</p>
+<p><strong>Controls</strong> links to the binding editor and input tester. Keyboard movement and pointer aiming remain experimental.</p>
+<p><strong>Performance</strong> summarizes the latest compatible session when frame diagnostics are enabled. Display timing covers the Mac side of the video path. Measuring the complete delay from button press to screen requires a separate test.</p>
+<p><strong>Stream controls</strong> sit above the Metal video. The display rate counts presentations in a recent sampling interval. Choose Controls to try keyboard, pointer or controller input locally.</p>
+<p>To leave the console awake, choose <strong>Stream → Disconnect and Leave Console Awake…</strong> or use Disconnect on the new panel. Closing the game window can put the console into rest mode, depending on your Session settings.</p>
+<p>Choose <strong>Stream → Frame Diagnostics…</strong> to inspect the latest timing sample. Refresh to take another snapshot. Export freezes a copy before opening the macOS save sheet. The file contains relative frame timings and counters.</p>
+<h2 id="advanced-settings">Advanced Settings<a class="headerlink" href="#advanced-settings" title="Permanent link">&para;</a></h2>
+<p>Choose <strong>Library → Advanced Settings</strong> or open <strong>Settings → Advanced</strong>. Search by a setting or category name. Changes stay in the window until you choose <strong>Apply</strong>. <strong>Review</strong> shows only the edited controls, and <strong>Revert</strong> clears those edits. If another window changed a value, reopen the form before saving.</p>
+<ul>
+<li><strong>PS5 remote</strong>, <strong>PS5 local</strong>, <strong>PS4 remote</strong> and <strong>PS4 local</strong> have separate video settings. The remote PS5 values are also in <strong>Settings → Video</strong>.</li>
+<li><strong>Metal</strong> controls scaling, synchronization, frame delivery and diagnostics. <strong>Session</strong>, <strong>Network</strong>, <strong>Input</strong> and <strong>Privacy</strong> contain the settings supported by this engine.</li>
+<li><strong>Consoles</strong> manages automatic connection and saved passcodes. Saving a four-digit passcode keeps leading zeroes. <strong>Bindings</strong> accepts individual keyboard keys. Disconnect before editing these or switching profiles.</li>
+<li><strong>Presets</strong> exports portable numeric and switch settings as JSON. It excludes sign-in, pairing, device names and privacy settings. The importer stages changes for review. It does not read legacy INI profile backups.</li>
+</ul>
+<h2 id="sign-in-and-pairing">Sign-in and pairing<a class="headerlink" href="#sign-in-and-pairing" title="Permanent link">&para;</a></h2>
+<p>For an already paired console, connect from the dashboard. There is no need to re-register after installing this build.</p>
+<ol>
+<li>If sign-in is needed, choose <strong>Library → Sign In to PSN</strong> and open PlayStation sign-in in your browser. Enter passwords and verification codes only on Sony’s site.</li>
+<li>Copy the full address of the final redirect page into the masked field. Keep it private. Select <strong>Verify Sign-In</strong>. AwayPad checks the destination, code and state from the current browser attempt. Opening a new sign-in page invalidates the previous link.</li>
+<li>For a different PSN account, create or select another profile first. A failed or mismatched sign-in keeps the existing credentials.</li>
+<li>For a new console, choose its <strong>Pair Console</strong> action. Automatic PSN pairing is offered when discovery supplies an eligible console. To pair by code, open <strong>Library → Pair Console</strong>, supply an address and use the eight-digit link code from the console. The optional four-digit login PIN is separate. <strong>Add Console Manually</strong> can associate an address with an existing pairing.</li>
+</ol>
+<p>Canceling a session PIN prompt stops the connection without requesting rest mode. Choosing <strong>Verify and Connect</strong> for a renamed PS5 can wake it. Only use this if you recognize the change.</p>
+<h2 id="audio-and-frame-timing">Audio and frame timing<a class="headerlink" href="#audio-and-frame-timing" title="Permanent link">&para;</a></h2>
+<p>Open <strong>Stream → Frame Diagnostics</strong> during playback or <strong>Performance</strong> after disconnecting. Audio counters work even when frame recording is disabled. Buffer underruns count occasions when Core Audio ran out of decoded samples. Missing time excludes startup. Discarded time counts ring overflow and resynchronization. These counters cannot measure speaker or Bluetooth latency.</p>
+<p>The audio queue starts with a 20 ms target and can raise it to 50 ms after a dropout. It reduces the target by 5 ms per 15 stable seconds. The player makes small playback speed adjustments to drain late bursts, which can shift pitch slightly. When the queue empties, the player repeats a short waveform matched across both channels, fades it out over at most 80 ms and blends back into arriving samples. This can sound different from the original audio. Long outages can still be audible. This queue runs independently of the video and input paths.</p>
+<p>Enable frame recording before a session to collect relative video times. The app holds up to 4,096 recent presentation records in memory. The CSV contains elapsed arrival time, decode submission to presentation and display interval in microseconds. Timing starts when the assembled frame reaches the decoder. It excludes network travel and controller input.</p>
+<h2 id="compatibility-and-testing">Compatibility and testing<a class="headerlink" href="#compatibility-and-testing" title="Permanent link">&para;</a></h2>
+<p>Only the cross-platform client has the older Vulkan filters, HDR path, SDL-specific mappings, legacy INI transfers and destructive account or console management tools. Keep your earlier build if you need these features. Existing profile values for those options stay in place. Close the other client before launching. To build the earlier interface, use <code>./script/build_and_run.sh --classic --build-only</code>.</p>
+<p>Run offline checks after compiling.</p>
+<div class="highlight"><pre><span></span><code>ctest<span class="w"> </span>--test-dir<span class="w"> </span>build/standalone<span class="w"> </span>--output-on-failure
+./script/test_macos_dashboard.sh
+./script/test_native_video.sh
+</code></pre></div>
+<p>The last test uses FFmpeg only to generate synthetic H.264 and HEVC samples. Run it from an unlocked, visible desktop. For hardware decode checks without verifying presentation, pass <code>--decode-only</code>. The audio tests use simulated packet bursts and an offline AVAudioEngine mixer. They do not require a console, speaker or microphone.</p>
+<p>A normal launch uses the saved account and can wake the console. The development flag <code>--verify-session</code> also uses real PSN auto-connect, prints aggregate counters and stops after 40 seconds of video, leaving the console awake. Use it only for an intended live test.</p>
+<p>For a live session that stays connected, launch the development build with <code>--monitor-session</code>. This selects PSN for auto-connect and starts with the microphone muted. It overrides the timed verification flag. While streaming, the app prints aggregate frame and audio counters once a second to standard output. The normal disconnect controls remain available.</p>
+<p>Compare successive samples using the elapsed <code>ms</code> field. <code>presented</code> counts successful display callbacks and <code>skipCount</code> includes frames that macOS does not present when the window is covered. <code>gaps</code> counts display intervals over 50 ms. <code>lost</code> and <code>repaired</code> are receiver counters. The audio totals <code>missingMsMilli</code> and <code>skippedMsMilli</code> are in thousandths of a millisecond. <code>mbpsMilli</code> is measured video throughput in thousandths of a megabit per second. Console silence can produce zero nonzero samples even while audio buffers are full.</p>
+<h2 id="measure-a-candidate">Measure a candidate<a class="headerlink" href="#measure-a-candidate" title="Permanent link">&para;</a></h2>
+<p>Use <code>./script/test_native_video.sh --steady</code> for 1,200 synthetic HEVC submissions at 60 Hz or <code>--burst</code> for 360 frames with three simulated arrival stalls. Keep the desktop unlocked and the test window visible. The timed fixtures use moving 1080p HEVC video encoded with a 20 Mbps target. They report measured encoded bitrate and exercise hardware decoding and presentation locally. They do not measure PSN throughput. Compare multiple runs because refresh phase affects presentation.</p>
+<p>For an intentional live test, <code>--benchmark-session</code> uses the saved remote profile, disables gameplay input, samples once per second and disconnects without rest mode after 65 seconds of playback. The app then quits. Do not combine it with <code>--monitor-session</code>, which takes precedence. <code>arrivalGaps</code> counts input intervals longer than 50 ms and <code>maxGapUs</code> reports the largest such gap. <code>missing</code> counts absent source frames, including those covered by the audio recovery algorithm. <code>concealed</code> and <code>unfilled</code> split that total into synthesized output and remaining silence. A silent game can still send valid audio frames.</p>
+<h2 id="package-the-native-application">Package the native application<a class="headerlink" href="#package-the-native-application" title="Permanent link">&para;</a></h2>
+<p>Run these checks from the repository root after building. Choose a new image name each time. Use an earlier trusted native app for the temporary upgrade test.</p>
+<div class="highlight"><pre><span></span><code><span class="nv">app</span><span class="o">=</span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/build/standalone/AwayPad Native.app"</span>
+<span class="nv">image</span><span class="o">=</span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/build/AwayPad-Native-local.dmg"</span>
+./script/package_macos_dmg.sh<span class="w"> </span><span class="s2">"</span><span class="nv">$app</span><span class="s2">"</span><span class="w"> </span><span class="s2">"</span><span class="nv">$image</span><span class="s2">"</span>
+./script/test_macos_dmg.sh<span class="w"> </span><span class="s2">"</span><span class="nv">$image</span><span class="s2">"</span><span class="w"> </span><span class="s2">"</span><span class="nv">$app</span><span class="s2">"</span>
+./script/test_native_install.sh<span class="w"> </span><span class="s2">"</span><span class="nv">$app</span><span class="s2">"</span><span class="w"> </span><span class="s2">"</span><span class="nv">$HOME</span><span class="s2">/Applications/AwayPad Native.app"</span>
+</code></pre></div>
+<p>The image test mounts the disk read-only and compares the signed code, metadata and resource seals. The install test runs the identical local bundle's offline checks in a temporary location and replaces and restores an older copy there. For upgrades from AwayPad.app, install AwayPad Native.app alongside it and keep the old app closed. Both clients read the same preferences.</p>
+<h3 id="distribution-signing">Distribution signing<a class="headerlink" href="#distribution-signing" title="Permanent link">&para;</a></h3>
+<p>The default package is locally signed. A distribution build needs a Developer ID Application certificate with its private key. Re-stage with <code>python3 script/bundle_native.py --identity "$DEVELOPER_ID"</code>. This signs the nested libraries before the app, with hardened runtime and secure timestamps. Repeat the package checks, then sign the new image with <code>codesign --sign "$DEVELOPER_ID" --timestamp "$image"</code> and verify it with <code>codesign --verify --strict "$image"</code>.</p>
+<p>For an authorized release, submit the signed image using <code>xcrun notarytool submit "$image" --keychain-profile "$NOTARY_PROFILE" --wait</code>. Only after acceptance, run <code>xcrun stapler staple "$image"</code>, <code>xcrun stapler validate "$image"</code> and <code>spctl --assess --type open --context context:primary-signature --verbose "$image"</code>. Repeat the mounted image test, compute the final checksum and test a downloaded copy on a separate Mac.</p>
+<h2 id="preview-2-test-notes">Preview 2 test notes<a class="headerlink" href="#preview-2-test-notes" title="Permanent link">&para;</a></h2>
+<p>We ran two PSN sessions on an M5 Pro with the same 1080p60 HEVC profile and 20 Mbps target. The comparison used the previous native playback code and Preview 2’s playback code. The previous build in this comparison is a development build, separate from the public Qt-based Preview 1.</p>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th style="text-align: right;">Previous native build</th>
+<th style="text-align: right;">Preview 2</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Median local display delay</td>
+<td style="text-align: right;">20.38 ms</td>
+<td style="text-align: right;">19.46 ms</td>
+</tr>
+<tr>
+<td>95th percentile display delay</td>
+<td style="text-align: right;">40.66 ms</td>
+<td style="text-align: right;">33.18 ms</td>
+</tr>
+<tr>
+<td>Displayed frames per second</td>
+<td style="text-align: right;">59.47</td>
+<td style="text-align: right;">59.63</td>
+</tr>
+<tr>
+<td>95th percentile frame interval</td>
+<td style="text-align: right;">25.00 ms</td>
+<td style="text-align: right;">31.70 ms</td>
+</tr>
+<tr>
+<td>Display gaps over 50 ms</td>
+<td style="text-align: right;">5</td>
+<td style="text-align: right;">6</td>
+</tr>
+<tr>
+<td>Missing audio left unfilled</td>
+<td style="text-align: right;">428 ms</td>
+<td style="text-align: right;">110 ms</td>
+</tr>
+</tbody>
+</table>
+<p>Display delay starts at frame assembly and ends at presentation. It excludes controller input and network transit. We excluded the first 60 displayed frames for delay and used the full run for frame intervals. Other counters cover seconds 5–65. The sessions had different network conditions. Frame spacing was less consistent in the second run.</p>
+<p>The PS5 was idle. Measured video traffic averaged about 0.6 Mbps, with silent audio during the comparison window. The recovery routine filled five of six interruptions completely. These counters cannot establish audible quality during gameplay. In a separate local test, moving 1080p HEVC video at 20.15 Mbps displayed 1,198 of 1,200 frames over 20 seconds with no decoder errors. The public disk image was rebuilt to remove local build paths after these tests.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+  
+
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="index.html" class="md-footer__link md-footer__link--prev" aria-label="Previous: Overview">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Overview
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="macos-native.html" class="md-footer__link md-footer__link--next" aria-label="Next: Classic Mac guide">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Classic Mac guide
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      AwayPad by <a href="https://github.com/thromel">thromel</a> · Built on <a href="https://git.sr.ht/~thestr4ng3r/chiaki">Chiaki</a> and <a href="https://github.com/chiaki-ng/chiaki-ng">chiaki-ng</a> · <a href="https://github.com/thromel/awaypad/blob/main/COPYING">GNU AGPL v3</a> <br>Independent of Sony Interactive Entertainment LLC.
+    </div>
+  
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": ".", "features": ["navigation.top", "navigation.footer", "toc.integrate", "content.code.copy"], "search": "assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
