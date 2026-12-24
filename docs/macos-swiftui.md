@@ -104,6 +104,14 @@ Enable frame recording before a session to collect relative video times. The app
 
 Only the cross-platform client has the older Vulkan filters, HDR path, SDL-specific mappings, legacy INI transfers and destructive account or console management tools. Keep your earlier build if you need these features. Existing profile values for those options stay in place. Close the other client before launching. To build the earlier interface, use `./script/build_and_run.sh --classic --build-only`.
 
+### Takion v20
+
+Builds after Build 8 offer the PS5 Takion v20, the newer streaming protocol, and use v12 if the console declines or doesn't answer within a second. The [v20 code](../AUTHORS.md) comes from P5M for macOS. AwayPad's version passes tests against a simulated console. It has not been tested with a real PS5. If a connection fails, quit the app and force v12:
+
+```sh
+CHIAKI_TAKION_V12=1 "$PWD/build/standalone/AwayPad Native.app/Contents/MacOS/AwayPad"
+```
+
 Run offline checks after compiling.
 
 ```sh

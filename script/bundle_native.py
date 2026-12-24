@@ -41,6 +41,7 @@ def notices(resources, inputs):
     folder.mkdir()
     for name, source in {
         'Chiaki-OpenSSL': 'LICENSES/AGPL-3.0-only-OpenSSL.txt',
+        'AUTHORS': 'AUTHORS.md',
         'curl': 'third-party/curl/COPYING',
         'nanopb': 'third-party/nanopb/LICENSE.txt',
         'gf-complete': 'third-party/gf-complete/License.txt',

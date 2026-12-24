@@ -20,7 +20,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_audio_sender_init(ChiakiAudioSender *audio_
     audio_sender->frame_buf = malloc(audio_sender->frame_buf_size);
     if(!audio_sender->frame_buf)
         return CHIAKI_ERR_MEMORY;
-    audio_sender->filled_packet_buf = malloc(audio_sender->frame_buf_size + 20);
+    audio_sender->filled_packet_buf = malloc(audio_sender->frame_buf_size + 20 + CHIAKI_TAKION_EXT_HEADER_SIZE);
     if(!audio_sender->filled_packet_buf)
     {
         free(audio_sender->frame_buf);

@@ -125,6 +125,10 @@ typedef struct chiaki_takion_t
 	ChiakiLog *log;
 	uint8_t version;
 
+	// Takion v20 extended header, protected by gkcrypt_local_mutex
+	uint32_t ext_counter;
+	uint64_t ext_clock_start_us;
+
 	// Whether or not audio or video is disabled from further processing beyond basic ack
 	ChiakiDisableAudioVideo disable_audio_video;
 	/**
@@ -194,6 +198,11 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_takion_connect(ChiakiTakion *takion, Chiaki
 CHIAKI_EXPORT void chiaki_takion_close(ChiakiTakion *takion);
 
 /**
+ * Switch a connected v12 Takion to v20 after the console agreed to it, before any AV, feedback or mic packet.
+ */
+CHIAKI_EXPORT void chiaki_takion_enable_v20(ChiakiTakion *takion);
+
+/**
  * Must be called from within the Takion thread, i.e. inside the callback!
  */
 static inline void chiaki_takion_set_crypt(ChiakiTakion *takion, ChiakiGKCrypt *gkcrypt_local, ChiakiGKCrypt *gkcrypt_remote)
@@ -251,6 +260,10 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_takion_send_congestion(ChiakiTakion *takion
  */
 CHIAKI_EXPORT ChiakiErrorCode chiaki_takion_send_feedback_state(ChiakiTakion *takion, ChiakiSeqNum16 seq_num, ChiakiFeedbackState *feedback_state);
 
+/**
+ * @param audio_packet packet in the v12 (PS5) or v9 (PS4) layout, will be altered.
+ * Must have room for CHIAKI_TAKION_EXT_HEADER_SIZE more bytes after packet_size.
+ */
 CHIAKI_EXPORT ChiakiErrorCode chiaki_takion_send_mic_packet(ChiakiTakion *takion, uint8_t *audio_packet, size_t packet_size, bool ps5);
 /**
  * Thread-safe while Takion is running.
@@ -267,6 +280,11 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_takion_v9_av_packet_parse(ChiakiTakionAVPac
 #define CHIAKI_TAKION_V12_AV_HEADER_SIZE_AUDIO 0x13
 
 CHIAKI_EXPORT ChiakiErrorCode chiaki_takion_v12_av_packet_parse(ChiakiTakionAVPacket *packet, ChiakiKeyState *key_state, uint8_t *buf, size_t buf_size);
+
+/** v20 inserts this many bytes after the type byte of every packet except control packets */
+#define CHIAKI_TAKION_EXT_HEADER_SIZE 8
+
+CHIAKI_EXPORT ChiakiErrorCode chiaki_takion_v20_av_packet_parse(ChiakiTakionAVPacket *packet, ChiakiKeyState *key_state, uint8_t *buf, size_t buf_size);
 
 #define CHIAKI_TAKION_V7_AV_HEADER_SIZE_BASE					0x12
 #define CHIAKI_TAKION_V7_AV_HEADER_SIZE_VIDEO_ADD				0x3

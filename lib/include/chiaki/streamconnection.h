@@ -73,6 +73,7 @@ typedef struct chiaki_stream_connection_t
 	int state;
 	bool state_finished;
 	bool state_failed;
+	uint32_t takion_version_acked; // 0 until the console answers our version request
 	bool should_stop;
 	bool remote_disconnected;
 	char *remote_disconnect_reason;

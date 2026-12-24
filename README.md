@@ -60,7 +60,7 @@ To preview the documentation locally, see [Building the documentation](docs/diy/
 
 ## Credits and license
 
-[Florian Märkl](https://git.sr.ht/~thestr4ng3r/) created [Chiaki](https://git.sr.ht/~thestr4ng3r/chiaki). [Street Pea](https://github.com/streetpea) and the [chiaki-ng contributors](https://github.com/chiaki-ng/chiaki-ng/graphs/contributors) continued that work from Chiaki 2.1.1. [thromel](https://github.com/thromel) maintains AwayPad for Apple Silicon. See the [upstream README](https://github.com/chiaki-ng/chiaki-ng#readme) for chiaki-ng releases and community links.
+[Florian Märkl](https://git.sr.ht/~thestr4ng3r/) created [Chiaki](https://git.sr.ht/~thestr4ng3r/chiaki). [Street Pea](https://github.com/streetpea) and the [chiaki-ng contributors](https://github.com/chiaki-ng/chiaki-ng/graphs/contributors) continued that work from Chiaki 2.1.1. [thromel](https://github.com/thromel) maintains AwayPad for Apple Silicon. Takion v20 support is adapted from [P5M for macOS by beecrepaldi-afk](https://github.com/beecrepaldi-afk/P5M-mac). See [AUTHORS](AUTHORS.md) for details and the [upstream README](https://github.com/chiaki-ng/chiaki-ng#readme) for chiaki-ng releases and community links.
 
 Copyright © the respective Chiaki, chiaki-ng and AwayPad contributors. Distributed under the [GNU AGPL version 3](COPYING) with [additional permission for OpenSSL](LICENSES/AGPL-3.0-only-OpenSSL.txt). Third-party components retain their own licenses.
 

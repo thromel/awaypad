@@ -33,6 +33,7 @@
 #define STREAM_CONNECTION_PORT 9296
 
 #define EXPECT_TIMEOUT_MS 5000
+#define PROTOCOL_ACK_TIMEOUT_MS 1000
 
 #define HEARTBEAT_INTERVAL_MS 1000
 
@@ -40,6 +41,7 @@
 typedef enum {
 	STATE_IDLE,
 	STATE_TAKION_CONNECT,
+	STATE_EXPECT_PROTOCOL_ACK,
 	STATE_EXPECT_BANG,
 	STATE_EXPECT_STREAMINFO
 } StreamConnectionState;
@@ -57,6 +59,7 @@ static ChiakiErrorCode stream_connection_send_controller_connection(ChiakiStream
 static ChiakiErrorCode stream_connection_enable_microphone(ChiakiStreamConnection *stream_connection);
 static ChiakiErrorCode stream_connection_send_disconnect(ChiakiStreamConnection *stream_connection);
 static void stream_connection_takion_data_idle(ChiakiStreamConnection *stream_connection, uint8_t *buf, size_t buf_size);
+static void stream_connection_takion_data_expect_protocol_ack(ChiakiStreamConnection *stream_connection, uint8_t *buf, size_t buf_size);
 static void stream_connection_takion_data_expect_bang(ChiakiStreamConnection *stream_connection, uint8_t *buf, size_t buf_size);
 static void stream_connection_takion_data_expect_streaminfo(ChiakiStreamConnection *stream_connection, uint8_t *buf, size_t buf_size);
 static ChiakiErrorCode stream_connection_send_streaminfo_ack(ChiakiStreamConnection *stream_connection);
@@ -169,6 +172,59 @@ static bool state_finished_cond_check(void *user)
 	return stream_connection->state_finished || stream_connection->should_stop || stream_connection->remote_disconnected;
 }
 
+/**
+ * Offer Takion v20 and switch to it if the console agrees, otherwise stay on v12.
+ * state_mutex must be held.
+ *
+ * Based on P5M for macOS by beecrepaldi-afk, see AUTHORS.md
+ */
+static void stream_connection_negotiate_v20(ChiakiStreamConnection *stream_connection)
+{
+	ChiakiSession *session = stream_connection->session;
+
+	// v20 needs a secp521r1 key exchange, so only offer it if we have the key.
+	ChiakiECDH ecdh;
+	if(chiaki_ecdh_init_p521(&ecdh) != CHIAKI_ERR_SUCCESS)
+		return;
+
+	tkproto_TakionMessage msg;
+	memset(&msg, 0, sizeof(msg));
+	List versions = { .items = { 12, 20 }, .num_items = 2 };
+	msg.type = tkproto_TakionMessage_PayloadType_TAKIONPROTOCOLREQUEST;
+	msg.has_takion_protocol_request = true;
+	msg.takion_protocol_request.supported_takion_versions.arg = &versions;
+	msg.takion_protocol_request.supported_takion_versions.funcs.encode = chiaki_pb_encode_list;
+
+	uint8_t buf[16];
+	pb_ostream_t stream = pb_ostream_from_buffer(buf, sizeof(buf));
+	if(!pb_encode(&stream, tkproto_TakionMessage_fields, &msg))
+	{
+		CHIAKI_LOGE(stream_connection->log, "StreamConnection version request protobuf encoding failed");
+		goto stay;
+	}
+
+	stream_connection->state = STATE_EXPECT_PROTOCOL_ACK;
+	stream_connection->state_finished = false;
+	stream_connection->state_failed = false;
+	stream_connection->takion_version_acked = 0;
+	if(chiaki_takion_send_message_data(&stream_connection->takion, 1, 1, buf, stream.bytes_written, NULL) != CHIAKI_ERR_SUCCESS)
+		goto stay;
+	chiaki_cond_timedwait_pred(&stream_connection->state_cond, &stream_connection->state_mutex, PROTOCOL_ACK_TIMEOUT_MS, state_finished_cond_check, stream_connection);
+	if(stream_connection->takion_version_acked != 20)
+		goto stay;
+
+	chiaki_ecdh_fini(&session->ecdh);
+	session->ecdh = ecdh;
+	chiaki_takion_enable_v20(&stream_connection->takion);
+	CHIAKI_LOGI(stream_connection->log, "StreamConnection switched to Takion version 20");
+	return;
+
+stay:
+	chiaki_ecdh_fini(&ecdh);
+	CHIAKI_LOGI(stream_connection->log, "StreamConnection staying on Takion version %u (console answered %u)",
+			(unsigned int)stream_connection->takion.version, (unsigned int)stream_connection->takion_version_acked);
+}
+
 CHIAKI_EXPORT ChiakiErrorCode chiaki_stream_connection_run(ChiakiStreamConnection *stream_connection, chiaki_socket_t *socket)
 {
 	ChiakiSession *session = stream_connection->session;
@@ -260,6 +316,13 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_stream_connection_run(ChiakiStreamConnectio
 	{
 		CHIAKI_LOGE(session->log, "StreamConnection Takion connect failed");
 		goto err_congestion_control;
+	}
+
+	// CHIAKI_TAKION_V12 is an escape hatch for consoles that accept v20 but don't stream with it.
+	if(chiaki_target_is_ps5(session->target) && !getenv("CHIAKI_TAKION_V12"))
+	{
+		stream_connection_negotiate_v20(stream_connection);
+		CHECK_STOP(disconnect);
 	}
 
 	CHIAKI_LOGI(session->log, "StreamConnection sending big");
@@ -474,6 +537,9 @@ static void stream_connection_takion_data_protobuf(ChiakiStreamConnection *strea
 	chiaki_mutex_lock(&stream_connection->state_mutex);
 	switch(stream_connection->state)
 	{
+		case STATE_EXPECT_PROTOCOL_ACK:
+			stream_connection_takion_data_expect_protocol_ack(stream_connection, buf, buf_size);
+			break;
 		case STATE_EXPECT_BANG:
 			stream_connection_takion_data_expect_bang(stream_connection, buf, buf_size);
 			break;
@@ -506,6 +572,12 @@ static void stream_connection_takion_data_rumble(ChiakiStreamConnection *stream_
 
 static void stream_connection_takion_data_trigger_effects(ChiakiStreamConnection *stream_connection, uint8_t *buf, size_t buf_size)
 {
+	// v20 prepends 8 bytes to the v12 layout
+	if(stream_connection->takion.version >= 20 && buf_size >= 33)
+	{
+		buf += 8;
+		buf_size -= 8;
+	}
 	if(buf_size < 25)
 	{
 		CHIAKI_LOGE(stream_connection->log, "StreamConnection got trigger effects packet with size %#llx < 25",
@@ -556,6 +628,7 @@ static void stream_connection_takion_data_pad_info(ChiakiStreamConnection *strea
 	switch(buf_size)
 	{
 		case 0x19:
+		case 0x1a: // v20 appends one byte
 		{
 			// sequence number of feedback packet this is responding to
 			uint16_t feedback_packet_seq_num = ntohs(*(chiaki_unaligned_uint16_t *)(buf));
@@ -589,6 +662,7 @@ static void stream_connection_takion_data_pad_info(ChiakiStreamConnection *strea
 			break;
 		}
 		case 0x11:
+		case 0x12: // v20 appends one byte
 		{
 			if(stream_connection->haptic_intensity != buf[12])
 			{
@@ -618,7 +692,7 @@ static void stream_connection_takion_data_pad_info(ChiakiStreamConnection *strea
 		}
 		default:
 		{
-			CHIAKI_LOGE(stream_connection->log, "StreamConnection got pad info with size %#llx not equal to 0x19 or 0x11",
+			CHIAKI_LOGE(stream_connection->log, "StreamConnection got pad info with size %#llx not equal to 0x19 or 0x11 (plus one for v20)",
 					(unsigned long long)buf_size);
 			return;
 		}
@@ -749,13 +823,13 @@ static ChiakiErrorCode stream_connection_init_crypt(ChiakiStreamConnection *stre
 {
 	ChiakiSession *session = stream_connection->session;
 
-	stream_connection->gkcrypt_local = chiaki_gkcrypt_new(stream_connection->log, CHIAKI_GKCRYPT_KEY_BUF_BLOCKS_DEFAULT, 2, session->handshake_key, stream_connection->ecdh_secret);
+	stream_connection->gkcrypt_local = chiaki_gkcrypt_new(stream_connection->log, CHIAKI_GKCRYPT_KEY_BUF_BLOCKS_DEFAULT, 2, session->handshake_key, stream_connection->ecdh_secret, session->ecdh.secret_size);
 	if(!stream_connection->gkcrypt_local)
 	{
 		CHIAKI_LOGE(stream_connection->log, "StreamConnection failed to initialize local GKCrypt with index 2");
 		return CHIAKI_ERR_UNKNOWN;
 	}
-	stream_connection->gkcrypt_remote = chiaki_gkcrypt_new(stream_connection->log, CHIAKI_GKCRYPT_KEY_BUF_BLOCKS_DEFAULT, 3, session->handshake_key, stream_connection->ecdh_secret);
+	stream_connection->gkcrypt_remote = chiaki_gkcrypt_new(stream_connection->log, CHIAKI_GKCRYPT_KEY_BUF_BLOCKS_DEFAULT, 3, session->handshake_key, stream_connection->ecdh_secret, session->ecdh.secret_size);
 	if(!stream_connection->gkcrypt_remote)
 	{
 		CHIAKI_LOGE(stream_connection->log, "StreamConnection failed to initialize remote GKCrypt with index 3");
@@ -769,9 +843,37 @@ static ChiakiErrorCode stream_connection_init_crypt(ChiakiStreamConnection *stre
 	return CHIAKI_ERR_SUCCESS;
 }
 
+static void stream_connection_takion_data_expect_protocol_ack(ChiakiStreamConnection *stream_connection, uint8_t *buf, size_t buf_size)
+{
+	tkproto_TakionMessage msg;
+	memset(&msg, 0, sizeof(msg));
+	pb_istream_t stream = pb_istream_from_buffer(buf, buf_size);
+	if(!pb_decode(&stream, tkproto_TakionMessage_fields, &msg))
+	{
+		CHIAKI_LOGE(stream_connection->log, "StreamConnection failed to decode data protobuf");
+		return;
+	}
+
+	if(msg.type == tkproto_TakionMessage_PayloadType_DISCONNECT)
+	{
+		stream_connection_takion_data_handle_disconnect(stream_connection, buf, buf_size);
+		return;
+	}
+	if(msg.type != tkproto_TakionMessage_PayloadType_TAKIONPROTOCOLREQUESTACK)
+	{
+		CHIAKI_LOGW(stream_connection->log, "StreamConnection expected protocol request ack but received something else: %d", msg.type);
+		return;
+	}
+
+	// stream_connection->state_mutex is expected to be locked by the caller of this function
+	stream_connection->takion_version_acked = msg.takion_protocol_request_ack.takion_protocol_version;
+	stream_connection->state_finished = true;
+	chiaki_cond_signal(&stream_connection->state_cond);
+}
+
 static void stream_connection_takion_data_expect_bang(ChiakiStreamConnection *stream_connection, uint8_t *buf, size_t buf_size)
 {
-	char ecdh_pub_key[128];
+	char ecdh_pub_key[160]; // 133 bytes on secp521r1
 	ChiakiPBDecodeBuf ecdh_pub_key_buf = { sizeof(ecdh_pub_key), 0, (uint8_t *)ecdh_pub_key };
 	char ecdh_sig[32];
 	ChiakiPBDecodeBuf ecdh_sig_buf = { sizeof(ecdh_sig), 0, (uint8_t *)ecdh_sig };
@@ -843,7 +945,7 @@ static void stream_connection_takion_data_expect_bang(ChiakiStreamConnection *st
 	}
 
 	assert(!stream_connection->ecdh_secret);
-	stream_connection->ecdh_secret = malloc(CHIAKI_ECDH_SECRET_SIZE);
+	stream_connection->ecdh_secret = malloc(stream_connection->session->ecdh.secret_size);
 	if(!stream_connection->ecdh_secret)
 	{
 		CHIAKI_LOGE(stream_connection->log, "StreamConnection failed to alloc ECDH secret memory");
@@ -1068,7 +1170,7 @@ static ChiakiErrorCode stream_connection_send_big(ChiakiStreamConnection *stream
 		return err;
 	}
 
-	uint8_t ecdh_pub_key[128];
+	uint8_t ecdh_pub_key[160]; // 133 bytes on secp521r1
 	ChiakiPBBuf ecdh_pub_key_buf = { sizeof(ecdh_pub_key), ecdh_pub_key };
 	uint8_t ecdh_sig[32];
 	ChiakiPBBuf ecdh_sig_buf = { sizeof(ecdh_sig), ecdh_sig };

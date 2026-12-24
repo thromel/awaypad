@@ -36,6 +36,8 @@ add_executable(chiaki-unit ${CHIAKI_UNIT_SOURCES})
 add_test(NAME unit COMMAND chiaki-unit)
 
 target_link_libraries(chiaki-unit chiaki-lib munit)
+# takion.c speaks the console side of the protocol, which needs the generated takion.pb.h
+target_include_directories(chiaki-unit PRIVATE "$<TARGET_PROPERTY:chiaki-lib,INCLUDE_DIRECTORIES>")
 
 if(CHIAKI_ENABLE_FFMPEG_DECODER)
 	target_link_libraries(chiaki-unit FFMPEG::avcodec FFMPEG::avutil)

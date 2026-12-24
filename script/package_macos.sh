@@ -49,6 +49,7 @@ deploy_qt
 notices="$resources/Licenses"
 mkdir -p "$notices"
 cp "$repo/COPYING" "$notices/Chiaki.txt"
+cp "$repo/AUTHORS.md" "$notices/AUTHORS.txt"
 cp "$repo/LICENSES/AGPL-3.0-only-OpenSSL.txt" "$notices/"
 cp "$repo/third-party/curl/COPYING" "$notices/curl.txt"
 cp "$repo/third-party/nanopb/LICENSE.txt" "$notices/nanopb.txt"
